@@ -51,6 +51,15 @@ footer { border-top: 1px solid var(--hair); padding: 24px 0 36px; color: var(--t
     <h1 data-zh="更新日志" data-en="Changelog">更新日志</h1>
 
     <article class="ver-card">
+      <div class="ver-head"><h2>0.1.29</h2><span>2026-11-29</span></div>
+      <ul>
+        <li data-zh="升级底层 UI 引擎（Invar）与编译器（Pion）：优化 Windows 文字字形预热与 DirectWrite 缓存、降低热路径内存分配，时间轴缩放和平移更轻快。" data-en="Upgraded the underlying Invar UI engine and Pion toolchain: faster Windows glyph prewarming, expanded DirectWrite cache, and lower hot-path allocations for snappier timeline panning and zooming.">升级底层 UI 引擎（Invar）与编译器（Pion）：优化 Windows 文字字形预热与 DirectWrite 缓存、降低热路径内存分配，时间轴缩放和平移更轻快。</li>
+        <li data-zh="字形图集升级为多页纹理数组，长开回放窗口切换中英文或浏览大量中文应用名时不再出现缺字，闲置后自动回收多余显存页。" data-en="Upgraded the glyph atlas to multi-page texture arrays so long replay sessions with many CJK app names never drop glyphs, automatically reclaiming unused pages when idle.">字形图集升级为多页纹理数组，长开回放窗口切换中英文或浏览大量中文应用名时不再出现缺字，闲置后自动回收多余显存页。</li>
+        <li data-zh="时间轴刻度层改为整层 GPU 平移并精简非剪辑态订阅，平移时的响应式更新开销减半；同步最新圆角平滑裁剪、边框置顶绘制与自适应液态玻璃菜单，并优化 macOS 音频流锁竞争。" data-en="Moved timeline clock ticks onto a single GPU-translated layer and trimmed idle clip-overlay subscriptions to halve pan fan-out; synced smooth rounded-clip corners, edge-over-content borders, updated adaptive Liquid Glass menus, and reduced macOS audio lock contention.">时间轴刻度层改为整层 GPU 平移并精简非剪辑态订阅，平移时的响应式更新开销减半；同步最新圆角平滑裁剪、边框置顶绘制与自适应液态玻璃菜单，并优化 macOS 音频流锁竞争。</li>
+      </ul>
+    </article>
+
+    <article class="ver-card">
       <div class="ver-head"><h2>0.1.28</h2><span>2026-11-29</span></div>
       <ul>
         <li data-zh="时间轴拖动回放更流畅：前进拖动与短距回拖改用显卡增量逐帧解码，不再每 2 秒只跳关键帧；大跨度快速拖动仍保持快路径响应。" data-en="Much smoother timeline scrubbing: forward drags and short backward scrubs now decode frames incrementally on the GPU instead of jumping every 2 seconds between keyframes, while wide jumps stay fast.">时间轴拖动回放更流畅：前进拖动与短距回拖改用显卡增量逐帧解码，不再每 2 秒只跳关键帧；大跨度快速拖动仍保持快路径响应。</li>
