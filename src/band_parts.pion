@@ -69,7 +69,7 @@ fn current_piece(parent : view::View, w : () -> Double) -> Unit {
         None
       }
       b
-      .height(view::Live::Is(Some(app_h)))
+      .height(view::Live::Is(Some(strip_h)))
       .ground(view::Live::By(c_s4))
       .laid_nowhere(view::Live::By(fn() { rect() is None }))
       .width(view::Live::By(fn() { Some(opt_map(rect(), fn(r) { r.1 }).unwrap_or(0.0)) }))
@@ -171,7 +171,7 @@ fn piece_labels(parent : view::View, w : () -> Double) -> Unit {
         }, same=fn(a, b) { a == b })
         b
         .row(view::Live::Is(true))
-        .height(view::Live::Is(Some(app_h)))
+        .height(view::Live::Is(Some(strip_h)))
         .padding(view::Live::Is((9.0, 0.0, 6.0, 0.0)))
         .gap(view::Live::Is(7.0))
         .lines_up(view::Live::Is(Some(view::Along::Middle)))
