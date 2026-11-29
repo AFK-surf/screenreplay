@@ -78,7 +78,7 @@ Completely free, every feature, no time limit. If it helps you, you can support 
 
 **Search terms (≤ 7):** screen recorder, instant replay, rewind, screen capture, clip, game recording, background recording
 
-**What's new in this version (0.1.28):** Much smoother timeline scrubbing and live GPU hover preview: forward drags and short backward scrubs decode frames incrementally on the GPU instead of jumping every 2 seconds between keyframes; the preview card mirrors the exact main frame while dragging and layers live hardware-decoded video over static thumbnails while hovering. Added a 200-entry LRU cap on timeline thumbnail textures to keep VRAM flat during long sessions, and fixed the hover card occasionally snapping to the left on first hover.
+**What's new in this version (0.1.29):** Upgraded the Invar UI engine and Pion toolchain for snappier Windows text rendering, multi-page glyph atlas (no dropped glyphs on long sessions with many CJK app names, reclaiming unused pages when idle), smoother rounded-clip corners, edge-over-content borders, updated adaptive Liquid Glass menus, reduced macOS audio lock contention, and lower timeline pan fan-out via a single GPU-translated tick layer.
 
 **Copyright:** © 2026 pengx17 · **Privacy policy URL:** https://screenreplay.hisenxpress.workers.dev/privacy ·
 **Website:** https://screenreplay.hisenxpress.workers.dev · **Support contact:** the site's feedback link.
@@ -122,7 +122,7 @@ ScreenReplay 用显卡的硬件编码器在后台安静地录屏，只保留最�
 
 **搜索词：** 录屏, 即时回放, 回放, 屏幕录制, 剪辑, 游戏录制, 后台录制
 
-**此版本新增内容（0.1.28）：** 时间轴拖动回放更流畅，前进拖动与短距回拖改用显卡增量逐帧解码，不再每 2 秒只跳关键帧；时间轴拖动与悬停预览升级为实时硬解画面，拖动时预览浮层与主画面同帧同步，悬停时在静态缩略图上实时解码高清画面；为缩略图显存缓存增加 200 张 LRU 上限以保持长开窗口显存平稳，窗口隐藏时自动释放悬停解码流；修复首次悬停时间轴时预览卡片偶发贴到最左侧的问题。
+**此版本新增内容（0.1.29）：** 升级底层 Invar UI 引擎与 Pion 编译器：优化 Windows 字形预热与 DirectWrite 缓存、降低热路径内存分配；字形图集升级为多页纹理数组，长开回放窗口浏览大量中文应用名不再缺字且闲置自动回收显存页；时间轴刻度改为整层 GPU 平移以减半平移订阅开销；同步圆角平滑裁剪、边框置顶、自适应液态玻璃菜单，并优化 macOS 音频流锁竞争。
 
 ## Screenshots (1920×1080 or larger, English and Chinese sets, fixture recordings only)
 
