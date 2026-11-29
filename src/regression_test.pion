@@ -95,7 +95,7 @@ test "export dialog modes, size_slider ticks, and bounded node count" {
     the_root.v = Some(root)
     ui::set_tree_theme(sf_ui_theme_now)
     export_dialog(root)
-  }, width=1440.0, height=900.0)
+  }, w=1440.0, h=900.0)
   t.frame()
   assert_true(t.find("保存片段").is_some(), "export dialog title missing")
   assert_true(t.find("原样").is_some(), "lossless tab missing")
@@ -192,7 +192,7 @@ test "settings dialog renders all 6 tabs including version in about" {
     the_root.v = Some(root)
     ui::set_tree_theme(sf_ui_theme_now)
     settings_dialog(root)
-  }, width=1440.0, height=900.0)
+  }, w=1440.0, h=900.0)
 
   let pages = [
     (0, "后台录制"),
@@ -221,7 +221,7 @@ test "library multi-card grid, tray panel, and zh/en + dark/light switching" {
     the_root.v = Some(root)
     ui::set_tree_theme(sf_ui_theme_now)
     library_layer(root)
-  }, width=1440.0, height=900.0)
+  }, w=1440.0, h=900.0)
   t.frame()
   assert_true(t.find("11月26日 09:31:51").is_some(), "first clip card missing")
   assert_true(t.find("11月26日 09:31:51 · GIF").is_some(), "second GIF clip card missing")
@@ -238,7 +238,7 @@ test "library multi-card grid, tray panel, and zh/en + dark/light switching" {
     the_root.v = Some(root)
     ui::set_tree_theme(sf_ui_theme_now)
     tray_window(root)
-  }, width=tray_w, height=tray_h)
+  }, w=tray_w, h=tray_h)
   t_tray.frame()
   assert_true(t_tray.find("ScreenReplay").is_some(), "tray panel header missing")
   assert_true(t_tray.find("Quit").is_some(), "tray panel English Quit missing")
@@ -274,7 +274,7 @@ test "timeline wheel while held, drag hover_now, and mouse leave during drag" {
     the_root.v = Some(root)
     ui::set_tree_theme(sf_ui_theme_now)
     timeline(root)
-  }, width=1000.0, height=160.0)
+  }, w=1000.0, h=160.0)
   t.frame()
 
   let y = 34.0
@@ -294,7 +294,7 @@ test "timeline wheel while held, drag hover_now, and mouse leave during drag" {
   assert_true((play.untracked().pos - 21000.0).abs() < 50.0, "mouse leave must not snap drag to 0")
 
   let pos_before_wheel = play.untracked().pos
-  ui::view_wheel(700.0, y, 0.0, 400.0, 30.0)
+  t.wheel_told(700.0, y, 0.0, 400.0, 0, 30.0)
   t.frame()
   assert_true(view_from.untracked() > 1000.0, "wheel panned timeline")
   assert_true(play.untracked().pos > pos_before_wheel + 1000.0, "play pos followed wheel pan while held")
@@ -307,7 +307,7 @@ test "timeline wheel while held, drag hover_now, and mouse leave during drag" {
   ui::view_host_pointer(0, 400.0, y, 0, 50.0)
   t.frame()
   let pos_down2 = play.untracked().pos
-  ui::view_wheel(400.0, y, 0.0, 400.0, 60.0)
+  t.wheel_told(400.0, y, 0.0, 400.0, 0, 60.0)
   t.frame()
   assert_true(scrub_dragged.untracked(), "wheel while held sets scrub_dragged")
   assert_true(play.untracked().pos > pos_down2 + 1000.0, "wheel while held without prior drag scrubs pos")
@@ -350,7 +350,7 @@ test "tip uses upstream kit::tip_node with 400ms delay, Esc priority, and menu d
       })
     })
     menu_layer(root)
-  }, width=400.0, height=200.0)
+  }, w=400.0, h=200.0)
   t.frame()
 
   t.move_to(60.0, 56.0)

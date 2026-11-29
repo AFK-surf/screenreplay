@@ -28,9 +28,9 @@ on:
 permissions:
   contents: read
 env:
-  INVAR_SHA: e838c54f3a923794cd6731cabe5468a47798793a
+  INVAR_SHA: 700adbe3a940149a309851c87893660ae90ba89d
   PION_PACKAGES_SHA: bae0c3bed1e8078b9cc7f104e1ad1b49bf3c0091
-  PION_SHA: aa55758fb3db593eca12195cec495eaf8a65e329
+  PION_SHA: 56d114a36012e822fbda8938ddcf998f3eca5211
 jobs:
   package:
     runs-on: macos-15

@@ -241,7 +241,7 @@ fn Deck::stream(self : Deck) -> ui::Stream {
           if fps_log() {
             fps_drawn(ts, d.play.untracked().going)
           }
-          if d.stream is Some(st) && st.at == Some(ts) {
+          if d.stream is Some(st) && st.shown_at() == Some(ts) {
             (d.on_shown)(ts)
           }
           // Settle this frame and any older frames from the same flush epoch.

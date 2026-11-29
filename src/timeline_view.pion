@@ -424,7 +424,7 @@ fn playhead(band : view::View, w : () -> Double) -> Unit {
             let cx = cap_x(b, x)
             let sl = clamp(x - 1.0 - cx, 0.0, dmax(0.0, c - 2.0))
             ((c * 20.0).round() / 20.0, (sl * 20.0).round() / 20.0)
-          }, fn(a, b) { a == b })
+          }, same=fn(a, b) { a == b })
           b
           .width(view::Live::By(fn() { Some(cw(b)) }))
           .height(view::Live::Is(Some(total_h)))
@@ -749,7 +749,7 @@ fn timeline(parent : view::View) -> Unit {
             let at = (from / len).floor() * len
             (at - len, 3.0 * len, 3.0 * w())
           }
-        }, fn(a, b) { a == b })
+        }, same=fn(a, b) { a == b })
         let slid = fn(v : view::View) {
           let (from, len) = shown(v)
           ((cover.get().0 - from) / len * w(), 0.0)
@@ -759,7 +759,7 @@ fn timeline(parent : view::View) -> Unit {
           o.box(fn(g) {
             g
             .height(view::Live::Is(Some(strip_h)))
-            .width(view::Live::By(fn() { Some(cover.get().2) }))
+            .width(view::Live::By(fn() { Some(if view_resizing.get() { w() } else { 3.0 * w() }) }))
             .drawn_off(view::Live::By(fn() { slid(g) }), exact=true)
             .picture(view::Live::By(fn() {
               data()
@@ -793,7 +793,7 @@ fn timeline(parent : view::View) -> Unit {
               c
             }
           }
-        }, fn(a, b) { a == b })
+        }, same=fn(a, b) { a == b })
         let loud_slid = fn(v : view::View) {
           let (from, len) = shown(v)
           ((loud_cover.get().0 - from) / len * w(), 0.0)
@@ -841,7 +841,7 @@ fn timeline(parent : view::View) -> Unit {
               |> ignore
               c.box(fn(l) {
                 l
-                .width(view::Live::By(fn() { Some(loud_cover.get().2) }))
+                .width(view::Live::By(fn() { Some(if view_resizing.get() { w() } else { 3.0 * w() }) }))
                 .height(view::Live::Is(Some(heat_h)))
                 .drawn_off(
                   view::Live::By(fn() { ((if played { w() - head_x(l) } else { -head_x(l) }) + loud_slid(l).0, 0.0) }),
@@ -861,7 +861,7 @@ fn timeline(parent : view::View) -> Unit {
           o.box(fn(l) {
             l
             .height(view::Live::Is(Some(strip_h)))
-            .width(view::Live::By(fn() { Some(loud_cover.get().2) }))
+            .width(view::Live::By(fn() { Some(if view_resizing.get() { w() } else { 3.0 * w() }) }))
             .drawn_off(view::Live::By(fn() { loud_slid(l) }), exact=true)
             .picture(view::Live::By(fn() { loud.get() }))
             .tint(view::Live::By(fn() { tone(0xEDEEF033L, 0x17181B29L) }))
@@ -888,7 +888,7 @@ fn timeline(parent : view::View) -> Unit {
             |> ignore
             c.box(fn(l) {
               l
-              .width(view::Live::By(fn() { Some(loud_cover.get().2) }))
+              .width(view::Live::By(fn() { Some(if view_resizing.get() { w() } else { 3.0 * w() }) }))
               .height(view::Live::Is(Some(strip_h)))
               .drawn_off(view::Live::By(fn() { (w() - played(l) + loud_slid(l).0, 0.0) }), exact=true)
               .picture(view::Live::By(fn() { loud.get() }))
@@ -908,7 +908,7 @@ fn timeline(parent : view::View) -> Unit {
           o.box(fn(g) {
             g
             .height(view::Live::Is(Some(strip_h)))
-            .width(view::Live::By(fn() { Some(cover.get().2) }))
+            .width(view::Live::By(fn() { Some(if view_resizing.get() { w() } else { 3.0 * w() }) }))
             .drawn_off(view::Live::By(fn() { slid(g) }), exact=true)
             .picture(view::Live::By(fn() {
               data()

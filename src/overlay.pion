@@ -160,7 +160,7 @@ fn menu_layer(root : view::View) -> Unit {
   root.box(fn(o) {
     o.over(view::Live::Is(true)).over_all(view::Live::Is(true)) |> ignore
     o.show(fn() { menu_shown.get() is Some(_) }, fn(m) {
-      m.over(view::Live::Is(true)).modal(view::Live::Is(true)).presses(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))).on_press(close_menu) |> ignore
+      m.over(view::Live::Is(true)).modal(view::Live::Is(true)).presses(view::Live::Is(true)).says(view::Live::By(fn() { Some(view::said(view::Role::Button, label=t("关闭菜单"))) })).lines_up(view::Live::Is(Some(view::Along::Start))).on_press(close_menu) |> ignore
       m.on_menu(fn(_) { close_menu() }) |> ignore
       layer_keys(m, ["escape"])
       m.box(fn(panel) {
@@ -170,6 +170,7 @@ fn menu_layer(root : view::View) -> Unit {
         .alpha(view::Live::By(fn() { open.shown(panel) }))
         .scale(view::Live::By(fn() { if motion_off() { 1.0 } else { 0.96 + 0.04 * open.shown(panel) } }), about=if menu_above.v { view::Pivot::At(0.5, 1.0) } else { view::Pivot::At(1.0, 0.0) })
         .presses(view::Live::Is(true))
+        .says(view::Live::By(fn() { Some(view::said(view::Role::Menu, label=t("菜单"))) }))
         |> ignore
         match menu_anchor.v {
           Some(a) =>
@@ -297,7 +298,7 @@ fn copy_frame(at : Double, shown? : Bool) -> Unit {
     (match native_made.v {
       Some(d) =>
         match d.stream {
-          Some(st) => st.at.is_some() && rp_frame_copy_shown(st.id) == 1
+          Some(st) => st.shown_any() && rp_frame_copy_shown(st.id()) == 1
           None => false
         }
       None => false

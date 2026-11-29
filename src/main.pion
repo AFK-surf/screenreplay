@@ -113,7 +113,7 @@ fn title_bar(parent : view::View) -> Unit {
       }
     }
     // Measure both sides post-layout and lock min_width so center stays centered without overlap.
-    let side_need : signals::Signal[Double] = signals::signal_by(0.0, fn(a, b) { a == b })
+    let side_need : signals::Signal[Double] = signals::signal_by(0.0, same=fn(a, b) { a == b })
     let left_box : mbt_compat::Ref[Option[view::View]] = mbt_compat::ref_new(None)
     let right_box : mbt_compat::Ref[Option[view::View]] = mbt_compat::ref_new(None)
     let measure = fn() -> Unit { __mbt_local_title_bar_measure_5(bar, left_box, right_box, side_need) }
@@ -268,7 +268,7 @@ fn picture_drag(d : view::Drag, clicks : Bool) -> Unit {
           // and nothing is pointed at till the next press)
           let (x, y) = (d.wx, d.wy)
           match the_root.v {
-            Some(r) => r.at_moment(now() + 1.0, fn() { ui::view_pointer(3, x, y, hostapi::now()) }) |> ignore
+            Some(r) => r.at_moment(now() + 1.0, fn() { ui::view_pointer(3, x, y, 0) }) |> ignore
             None => ()
           }
         }
