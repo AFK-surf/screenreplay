@@ -54,7 +54,7 @@ libs = [
   "mfuuid",
   "wmcodecdspuuid",
 ]
-flags = ["-mwindows"]
+flags = ["-mwindows", "-Wl,/OPT:ICF"]
 
 [link.macos]
 c_sources = [
