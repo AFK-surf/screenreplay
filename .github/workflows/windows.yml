@@ -95,13 +95,23 @@ jobs:
           path: invar/packages/host/native/webview2
           key: webview2-1.0.4258.31
 
-      - name: Cache pion CAS
-        uses: actions/cache@v4
+      - name: Restore pion CAS
+        id: cas-cache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}\pion-cas
           key: pion-cas-win-x64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**', 'screenreplay/assets/**') }}
           restore-keys: |
             pion-cas-win-x64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-
+            pion-cas-win-x64-${{ env.PION_SHA }}-
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-win-x64-${{ hashFiles('screenreplay/recorder/ReplayRecorder.csproj') }}
+          restore-keys: |
+            nuget-win-x64-
 
       - name: Bootstrap pionc and fetch WebView2 (if needed)
         if: steps.pion-cache.outputs.cache-hit != 'true' || steps.wv2-cache.outputs.cache-hit != 'true'
@@ -204,13 +214,28 @@ jobs:
             if ($LASTEXITCODE) { throw "Inno Setup did not install" }
           }
 
-      - name: Build ScreenReplay and run viewer regression tests
+      - name: Build ScreenReplay
         shell: pwsh
         env:
           PIONC: ${{ github.workspace }}\pion\out\pionc_release.exe
           PION_QBE: ${{ github.workspace }}\pion\out\qbe.exe
           PION_CACHE_DIR: ${{ runner.temp }}\pion-cas
-        run: .\screenreplay\scripts\build.ps1 -Test -StageDir screenreplay\out-setup-stage\stage
+        run: .\screenreplay\scripts\build.ps1 -StageDir screenreplay\out-setup-stage\stage
+
+      - name: Save pion CAS
+        if: always() && steps.cas-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}\pion-cas
+          key: pion-cas-win-x64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**', 'screenreplay/assets/**') }}
+
+      - name: Run viewer regression tests
+        shell: pwsh
+        env:
+          PIONC: ${{ github.workspace }}\pion\out\pionc_release.exe
+          PION_QBE: ${{ github.workspace }}\pion\out\qbe.exe
+          PION_CACHE_DIR: ${{ runner.temp }}\pion-cas
+        run: .\screenreplay\scripts\build-viewer.ps1 -TestOnly
 
       - name: The replay window's build log
         if: failure() || cancelled()
