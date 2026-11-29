@@ -72,115 +72,62 @@ fn ticks_in(a : Double, z : Double, step : Double) -> Array[Tick] {
 
 fn time_ticks(parent : view::View, w : () -> Double) -> Unit {
   parent.box(fn(o) {
-    o.over(view::Live::Is(true)).presses(view::Live::Is(false)) |> ignore
-    // Quantize visible range on 1.5x steps so tick nodes only rebuild when crossing a bucket.
+    o.over(view::Live::Is(true)).presses(view::Live::Is(false)).clips(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
+    // Quantize visible range on 1.5x steps so tick nodes only rebuild when crossing a bucket; slide as one layer on pan.
     let reach = signals::computed_by(fn(_) {
       let (from, len) = shown(o)
       let width = dmax(1.0, w())
       let q = min_view * mbt_compat::math_pow(1.5, (mbt_compat::math_ln(dmax(1.0, len / min_view)) / mbt_compat::math_ln(1.5)).floor())
       let at = (from / q).floor() * q
       (at - q, at + 3.0 * q, tick_step(len, width))
-    }, fn(a, b) { a == b })
-    let named = signals::computed_ref(fn(_) {
-      let (a, z, _) = reach.get()
-      let (_, len) = shown(o)
-      let min_dur = 30.0 / dmax(1.0, w()) * len
-      let vl = view_len()
-      let out : Array[(Double, Double, Double)] = []
-      for p in pieces_now.get() {
-        if p.2 == "" || p.1 - p.0 < min_dur {
-          continue
-        }
-        let d0 = ax_d(p.0, vl)
-        let d1 = ax_d(p.1, vl)
-        if d1 - d0 >= min_dur && d1 > a && d0 < z {
-          out.push((p.0, p.1, sf_node_words_w(app_name(p.2), 12.0).ceil()))
-        }
-      }
-      out
-    })
-    let gaps_in = signals::computed_ref(fn(_) {
-      let (a, z, _) = reach.get()
-      let vl = view_len()
-      arr_filter(gaps_now.get(), fn(g) { ax_d(g.1, vl) > a && ax_d(g.0, vl) < z })
-    })
-    let gap_w = sf_node_words_w(t("未录制"), 11.0).ceil()
-    // Mirror piece_labels/gap_labels layout widths to detect label collisions.
-    let in_way = fn(v : view::View, x0 : Double, x1 : Double) -> Bool {
-      let width = w()
-      for p in named.get() {
-        let a = clamp(x_drawn_of(v, p.0, width), 0.0, width)
-        let z = clamp(x_drawn_of(v, p.1, width), 0.0, width)
-        let room = z - a - 1.0
-        if room < 30.0 || a > x1 {
-          continue
-        }
-        let end = dmin(a + room, a + 9.0 + 14.0 + (if room >= 52.0 { 7.0 + p.2 } else { 0.0 }) + 4.0)
-        if end > x0 {
-          return true
-        }
-      }
-      for g in gaps_in.get() {
-        let a = clamp(x_drawn_of(v, g.0, width), 0.0, width)
-        let z = clamp(x_drawn_of(v, g.1, width), 0.0, width)
-        if z - a - 1.0 >= 72.0 {
-          let mid = (a + z) / 2.0
-          if mid + gap_w / 2.0 + 4.0 > x0 && mid - gap_w / 2.0 - 4.0 < x1 {
-            return true
-          }
-        }
-      }
-      false
-    }
-    o.each(fn() {
-      let (a, z, step) = reach.get()
-      data()
-      axis_now.get() |> ignore
-      ticks_in(a, z, step)
-    }, fn(k : Tick) -> String { "\{k.at}/\{k.text}" }, fn(row, k) {
-      let tick = k.untracked()
-      let tw = sf_node_words_w(tick.text, tick_size, weight=if tick.major { 600 } else { 500 }).ceil()
-      row.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
-      let x = fn(v : view::View) { x_drawn_of(v, tick.at, w()) }
-      let place = fn(v : view::View) -> Option[Double] {
-        let at = x(v)
-        if at < 0.0 || at > w() {
-          return None
-        }
-        for k in 0..=12 {
-          let shift = (if k % 2 == 1 { 1.0 } else { -1.0 }) * ((k + 1) / 2).to_double() * 6.0
-          let left = at - tw / 2.0 + shift
-          if left >= 2.0 && left + tw <= w() - 2.0 {
-            return Some(left)
-          }
-        }
-        None
-      }
-      row.box(fn(l) {
-        l
-        .over(view::Live::Is(true))
-        .width(view::Live::Is(Some(1.0)))
-        .height(view::Live::Is(Some(tick_h)))
-        .ground(view::Live::By(fn() { if tick.major { tone(0xFFFFFF99L, 0x00000099L) } else { tone(0xFFFFFF66L, 0x00000066L) } }))
-        .laid_nowhere(view::Live::By(fn() { place(l) is None }))
-        .offset(view::Live::By(fn() { (x(l) - 0.5, strip_h) }))
-        |> ignore
-      })
+    }, same=fn(a, b) { a == b })
+    o.box(fn(strip) {
+      strip
+      .over(view::Live::Is(true))
+      .lines_up(view::Live::Is(Some(view::Along::Start)))
+      .drawn_off(view::Live::By(fn() {
+        let (from, len) = shown(strip)
+        ((reach.get().0 - from) / len * w(), 0.0)
+      }), exact=true)
       |> ignore
-      row.box(fn(b) {
-        b
-        .over(view::Live::Is(true))
-        .laid_nowhere(view::Live::By(fn() { place(b) is None }))
-        .offset(view::Live::By(fn() { (place(b).unwrap_or(0.0), strip_h + 2.0) }))
-        |> ignore
-        words(b, fn() { tick.text }, tick_size, if tick.major { ui_text } else { ui_muted }, weight=if tick.major {
-          600
-        } else {
-          500
+      strip.each(fn() {
+        let (a, z, step) = reach.get()
+        data()
+        axis_now.get() |> ignore
+        arr_map(ticks_in(a, z, step), fn(tk) { (tk, a) })
+      }, fn(item : (Tick, Double)) -> String { "\{item.1}/\{item.0.at}/\{item.0.text}" }, fn(row, item) {
+        let (tick, a0) = item.untracked()
+        let tw = sf_node_words_w(tick.text, tick_size, weight=if tick.major { 600 } else { 500 }).ceil()
+        row.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
+        let x = fn() {
+          let vl = view_len()
+          (ax_d(tick.at, vl) - a0) / vl * w()
+        }
+        row.box(fn(l) {
+          l
+          .over(view::Live::Is(true))
+          .width(view::Live::Is(Some(1.0)))
+          .height(view::Live::Is(Some(tick_h)))
+          .ground(view::Live::By(fn() { if tick.major { tone(0xFFFFFF99L, 0x00000099L) } else { tone(0xFFFFFF66L, 0x00000066L) } }))
+          .offset(view::Live::By(fn() { (x() - 0.5, strip_h) }))
+          |> ignore
         })
         |> ignore
-      })
-      |> ignore
-    }, at_once=true)
+        row.box(fn(b) {
+          b
+          .over(view::Live::Is(true))
+          .offset(view::Live::By(fn() { (x() - tw / 2.0, strip_h + 2.0) }))
+          |> ignore
+          words(b, fn() { tick.text }, tick_size, if tick.major { ui_text } else { ui_muted }, weight=if tick.major {
+            600
+          } else {
+            500
+          })
+          |> ignore
+        })
+        |> ignore
+      }, at_once=true)
+    })
+    |> ignore
   })
   |> ignore}

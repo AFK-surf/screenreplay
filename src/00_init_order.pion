@@ -16,7 +16,7 @@ let sponsor_url : String = site_url + "/support"
 
 let x_logo_d : String = "M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"
 
-let app_filter : signals::Signal[Array[String]] = signals::signal_by([], fn(a, b) { a == b})
+let app_filter : signals::Signal[Array[String]] = signals::signal_by([], same=fn(a, b) { a == b})
 
 let apps_open : signals::Signal[Bool] = signals::signal(false)
 
@@ -28,7 +28,7 @@ let ax_ref : Double = 1400.0
 
 let fold_min : Double = 30000.0
 
-let seam_x : signals::Signal[Option[Double]] = signals::signal_by(None, fn(a, b) { a == b })
+let seam_x : signals::Signal[Option[Double]] = signals::signal_by(None, same=fn(a, b) { a == b })
 
 let seam_seen : mbt_compat::Ref[Double] = mbt_compat::ref_new(-1.0e18)
 
@@ -50,7 +50,7 @@ let pin_d : String = "M8 20.5C8 20.5.75 13.2.75 8a7.25 7.25 0 0 1 14.5 0c0 5.2-7
 
 let pin_hole_d : String = "M5.4 8a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0-5.2 0z"
 
-let mark_pointed : signals::Signal[Option[Double]] = signals::signal_by(None, fn(a, b) { a == b})
+let mark_pointed : signals::Signal[Option[Double]] = signals::signal_by(None, same=fn(a, b) { a == b})
 
 let card_px : Double = 600.0
 
@@ -88,9 +88,9 @@ let pointer_lately : mbt_compat::Ref[() -> Bool] = mbt_compat::ref_new(fn() { tr
 
 let pointer_moved : mbt_compat::Ref[() -> Unit] = mbt_compat::ref_new(fn() {})
 
-let recorder_asked_at : signals::Signal[Double] = signals::signal_by(-1.0e18, fn(a, b) { a == b})
+let recorder_asked_at : signals::Signal[Double] = signals::signal_by(-1.0e18, same=fn(a, b) { a == b})
 
-let asked_state : signals::Signal[Option[(String, String, Double)]] = signals::signal_by(None, fn(a, b) { a == b})
+let asked_state : signals::Signal[Option[(String, String, Double)]] = signals::signal_by(None, same=fn(a, b) { a == b})
 
 let asked_follow : mbt_compat::Ref[Int] = mbt_compat::ref_new(0)
 
@@ -166,12 +166,12 @@ let clip_view_playing : signals::Signal[Bool] = signals::signal(false)
 
 let clip_done : signals::Signal[Bool] = signals::signal(false)
 
-let clip_play : signals::Signal[Play] = signals::signal_by(Play::{ pos: 0.0, at: 0.0, rate: 1.0, going: false }, fn(a, b) {
+let clip_play : signals::Signal[Play] = signals::signal_by(Play::{ pos: 0.0, at: 0.0, rate: 1.0, going: false }, same=fn(a, b) {
   a == b})
 
-let clip_aspect : signals::Signal[Double] = signals::signal_by(16.0 / 9.0, fn(a, b) { a == b})
+let clip_aspect : signals::Signal[Double] = signals::signal_by(16.0 / 9.0, same=fn(a, b) { a == b})
 
-let clip_speed : signals::Signal[Double] = signals::signal_by(1.0, fn(a, b) { a == b})
+let clip_speed : signals::Signal[Double] = signals::signal_by(1.0, same=fn(a, b) { a == b})
 
 let clip_held : signals::Signal[Bool] = signals::signal(false)
 
@@ -203,7 +203,7 @@ let stage_row_h : Double = 44.0
 
 let clip_bar_down : mbt_compat::Ref[Double] = mbt_compat::ref_new(0.0)
 
-let clip_bar_x : signals::Signal[Double] = signals::signal_by(0.0, fn(a, b) { a == b})
+let clip_bar_x : signals::Signal[Double] = signals::signal_by(0.0, same=fn(a, b) { a == b})
 
 let clip_card_w : Double = 240.0
 
@@ -230,12 +230,12 @@ let native_made : mbt_compat::Ref[Option[Deck]] = mbt_compat::ref_new(None)
 
 let hover_deck_made : mbt_compat::Ref[Option[Deck]] = mbt_compat::ref_new(None)
 
-let hover_play : signals::Signal[Play] = signals::signal_by(Play::{ pos: 0.0, at: 0.0, rate: 1.0, going: false }, fn(a, b) {
+let hover_play : signals::Signal[Play] = signals::signal_by(Play::{ pos: 0.0, at: 0.0, rate: 1.0, going: false }, same=fn(a, b) {
   a == b})
 
-let hover_aspect : signals::Signal[Double] = signals::signal_by(16.0 / 9.0, fn(a, b) { a == b })
+let hover_aspect : signals::Signal[Double] = signals::signal_by(16.0 / 9.0, same=fn(a, b) { a == b })
 
-let hover_shown_at : signals::Signal[Double] = signals::signal_by(-1.0e18, fn(a, b) { a == b })
+let hover_shown_at : signals::Signal[Double] = signals::signal_by(-1.0e18, same=fn(a, b) { a == b })
 
 let step_flushed : mbt_compat::Ref[Double] = mbt_compat::ref_new(0.0)
 
@@ -257,14 +257,14 @@ let last_note_id_closed : mbt_compat::Ref[Int] = mbt_compat::ref_new(-1)
 
 let tips : kit::TipLayer = kit::TipLayer::new()
 
-let menu_shown : signals::Signal[Option[(Double, Double, Array[Option[MenuEntry]])]] = signals::signal_by(None, fn(a, b) {
+let menu_shown : signals::Signal[Option[(Double, Double, Array[Option[MenuEntry]])]] = signals::signal_by(None, same=fn(a, b) {
   physical_equal(a, b)})
 
 let menu_anchor : mbt_compat::Ref[Option[view::NodeId]] = mbt_compat::ref_new(None)
 
 let menu_above : mbt_compat::Ref[Bool] = mbt_compat::ref_new(false)
 
-let told : signals::Signal[(String, String, Int)] = signals::signal_by(("", "", 0), fn(a, b) { a == b})
+let told : signals::Signal[(String, String, Int)] = signals::signal_by(("", "", 0), same=fn(a, b) { a == b})
 
 let told_until : mbt_compat::Ref[() -> Unit] = mbt_compat::ref_new(fn() {})
 
@@ -280,27 +280,27 @@ let over_down_x : mbt_compat::Ref[Double] = mbt_compat::ref_new(0.0)
 
 let pic_fitted : PicZoom = PicZoom::{ z: 1.0, dx: 0.0, dy: 0.0 }
 
-let pic_zoom : signals::Signal[PicZoom] = signals::signal_by(pic_fitted, fn(a, b) { a == b})
+let pic_zoom : signals::Signal[PicZoom] = signals::signal_by(pic_fitted, same=fn(a, b) { a == b})
 
 let pic_zoom_most : Double = 8.0
 
 let pic_drag : PicDrag = PicDrag::{ from: pic_fitted, moved: false, wx: 0.0, wy: 0.0 }
 
-let play_told : signals::Signal[(Int, Bool)] = signals::signal_by((0, false), fn(a, b) { a == b})
+let play_told : signals::Signal[(Int, Bool)] = signals::signal_by((0, false), same=fn(a, b) { a == b})
 
 let bars_wanted : mbt_compat::Ref[() -> Bool] = mbt_compat::ref_new(fn() { true})
 
-let clip_told : signals::Signal[(Int, Bool)] = signals::signal_by((0, false), fn(a, b) { a == b})
+let clip_told : signals::Signal[(Int, Bool)] = signals::signal_by((0, false), same=fn(a, b) { a == b})
 
 let current : mbt_compat::Ref[Int] = mbt_compat::ref_new(-1)
 
 let speeds : Array[Double] = [0.5, 1.0, 1.5, 2.0, 4.0, 8.0, 10.0, 20.0]
 
-let picture_aspect : signals::Signal[Double] = signals::signal_by(16.0 / 9.0, fn(a, b) { a == b})
+let picture_aspect : signals::Signal[Double] = signals::signal_by(16.0 / 9.0, same=fn(a, b) { a == b})
 
 let clip_kind : signals::Signal[Int] = signals::signal(0)
 
-let region : signals::Signal[Option[(Double, Double, Double, Double)]] = signals::signal_by(None, fn(a, b) { a == b})
+let region : signals::Signal[Option[(Double, Double, Double, Double)]] = signals::signal_by(None, same=fn(a, b) { a == b})
 
 let region_selected : signals::Signal[Bool] = signals::signal(false)
 
@@ -308,7 +308,7 @@ let region_ratio : signals::Signal[Int] = signals::signal(0)
 
 let region_grab : signals::Signal[Int] = signals::signal(0)
 
-let region_grab_side : signals::Signal[(Int, Int)] = signals::signal_by((0, 0), fn(a, b) { a == b})
+let region_grab_side : signals::Signal[(Int, Int)] = signals::signal_by((0, 0), same=fn(a, b) { a == b})
 
 let region_min : Double = 32.0
 
@@ -356,7 +356,7 @@ let export_out : signals::Signal[String] = signals::signal("")
 
 let export_copy : mbt_compat::Ref[Bool] = mbt_compat::ref_new(false)
 
-let export_done : signals::Signal[Double] = signals::signal_by(0.0, fn(a, b) { a == b})
+let export_done : signals::Signal[Double] = signals::signal_by(0.0, same=fn(a, b) { a == b})
 
 let export_error : signals::Signal[String] = signals::signal("")
 
@@ -366,7 +366,7 @@ let crop_thumb_rev : signals::Signal[Int] = signals::signal(0)
 
 let crop_thumb_due : mbt_compat::Ref[Bool] = mbt_compat::ref_new(false)
 
-let gif_estimate : signals::Signal[Double] = signals::signal_by(-1.0, fn(a, b) { a == b})
+let gif_estimate : signals::Signal[Double] = signals::signal_by(-1.0, same=fn(a, b) { a == b})
 
 let gif_estimate_due : mbt_compat::Ref[Option[() -> Unit]] = mbt_compat::ref_new(None)
 
@@ -434,34 +434,34 @@ let clock_gap : mbt_compat::Ref[Double] = mbt_compat::ref_new(1.0e300)
 
 let rev : signals::Signal[Int] = signals::signal(0)
 
-let play : signals::Signal[Play] = signals::signal_by(Play::{ pos: 0.0, at: 0.0, rate: 1.0, going: false }, fn(a, b) {
+let play : signals::Signal[Play] = signals::signal_by(Play::{ pos: 0.0, at: 0.0, rate: 1.0, going: false }, same=fn(a, b) {
   a == b})
 
-let head_glide : signals::Signal[(Double, Double)] = signals::signal_by((0.0, -1.0e18), fn(a, b) { a == b})
+let head_glide : signals::Signal[(Double, Double)] = signals::signal_by((0.0, -1.0e18), same=fn(a, b) { a == b})
 
 let head_glide_ms : Double = 180.0
 
 let want_play : signals::Signal[Bool] = signals::signal(false)
 
-let speed : signals::Signal[Double] = signals::signal_by(test_speed(), fn(a, b) { a == b})
+let speed : signals::Signal[Double] = signals::signal_by(test_speed(), same=fn(a, b) { a == b})
 
-let view_duration : signals::Signal[Double] = signals::signal_by(600000.0, fn(a, b) { a == b})
+let view_duration : signals::Signal[Double] = signals::signal_by(600000.0, same=fn(a, b) { a == b})
 
 let min_view : Double = 20000.0
 
 let follow_latest : signals::Signal[Bool] = signals::signal(true)
 
-let view_from : signals::Signal[Double] = signals::signal_by(0.0, fn(a, b) { a == b})
+let view_from : signals::Signal[Double] = signals::signal_by(0.0, same=fn(a, b) { a == b})
 
 let glide_ms : Double = 200.0
 
-let view_glide : signals::Signal[Glide] = signals::signal_by(Glide::{ from: 0.0, len: 1.0, at: -1.0e18 }, fn(a, b) { a == b})
+let view_glide : signals::Signal[Glide] = signals::signal_by(Glide::{ from: 0.0, len: 1.0, at: -1.0e18 }, same=fn(a, b) { a == b})
 
 let clipping : signals::Signal[Bool] = signals::signal(false)
 
-let clip_a : signals::Signal[Double] = signals::signal_by(0.0, fn(a, b) { a == b})
+let clip_a : signals::Signal[Double] = signals::signal_by(0.0, same=fn(a, b) { a == b})
 
-let clip_b : signals::Signal[Double] = signals::signal_by(0.0, fn(a, b) { a == b})
+let clip_b : signals::Signal[Double] = signals::signal_by(0.0, same=fn(a, b) { a == b})
 
 let grabbed : signals::Signal[Int] = signals::signal(0)
 
@@ -496,7 +496,7 @@ let appearance : signals::Signal[String] = signals::signal("system")
 
 let language : signals::Signal[String] = signals::signal("system")
 
-let volume : signals::Signal[Double] = signals::signal_by(1.0, fn(a, b) { a == b})
+let volume : signals::Signal[Double] = signals::signal_by(1.0, same=fn(a, b) { a == b})
 
 let muted : signals::Signal[Bool] = signals::signal(false)
 
@@ -672,7 +672,7 @@ let clip_moved : mbt_compat::Ref[Bool] = mbt_compat::ref_new(false)
 
 let band_down_x : mbt_compat::Ref[Double] = mbt_compat::ref_new(0.0)
 
-let band_drag_x : signals::Signal[Option[Double]] = signals::signal_by(None, fn(a, b) { a == b })
+let band_drag_x : signals::Signal[Option[Double]] = signals::signal_by(None, same=fn(a, b) { a == b })
 
 let scrub_dragged : signals::Signal[Bool] = signals::signal(false)
 
@@ -728,7 +728,7 @@ let picked_process : signals::Signal[String] = signals::signal("")
 
 let window_options_open : signals::Signal[Bool] = signals::signal(false)
 
-let picker_at : signals::Signal[Option[(Double, Double)]] = signals::signal_by(None, fn(a, b) { a == b})
+let picker_at : signals::Signal[Option[(Double, Double)]] = signals::signal_by(None, same=fn(a, b) { a == b})
 
 let picker_layer : mbt_compat::Ref[Option[view::View]] = mbt_compat::ref_new(None)
 
