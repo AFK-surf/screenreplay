@@ -78,7 +78,7 @@ Completely free, every feature, no time limit. If it helps you, you can support 
 
 **Search terms (≤ 7):** screen recorder, instant replay, rewind, screen capture, clip, game recording, background recording
 
-**What's new in this version (0.1.29):** Upgraded the Invar UI engine and Pion toolchain for snappier Windows text rendering, multi-page glyph atlas (no dropped glyphs on long sessions with many CJK app names, reclaiming unused pages when idle), smoother rounded-clip corners, edge-over-content borders, updated adaptive Liquid Glass menus, reduced macOS audio lock contention, and lower timeline pan fan-out via a single GPU-translated tick layer.
+**What's new in this version (0.1.30):** More compact timeline merging the audio waveform back into the 32 pt app bar, ~2.85 MiB smaller Windows viewer binary via /OPT:ICF, plus all recent Pion + Invar engine upgrades since 0.1.24 (smooth incremental GPU timeline scrubbing, live hardware-decoded hover preview, 200-entry thumbnail VRAM LRU cap, multi-page CJK glyph atlas, redesigned bottom bar, drag-picture-to-move window, and custom/removable global shortcuts).
 
 **Copyright:** © 2026 pengx17 · **Privacy policy URL:** https://screenreplay.hisenxpress.workers.dev/privacy ·
 **Website:** https://screenreplay.hisenxpress.workers.dev · **Support contact:** the site's feedback link.
@@ -122,7 +122,7 @@ ScreenReplay 用显卡的硬件编码器在后台安静地录屏，只保留最�
 
 **搜索词：** 录屏, 即时回放, 回放, 屏幕录制, 剪辑, 游戏录制, 后台录制
 
-**此版本新增内容（0.1.29）：** 升级底层 Invar UI 引擎与 Pion 编译器：优化 Windows 字形预热与 DirectWrite 缓存、降低热路径内存分配；字形图集升级为多页纹理数组，长开回放窗口浏览大量中文应用名不再缺字且闲置自动回收显存页；时间轴刻度改为整层 GPU 平移以减半平移订阅开销；同步圆角平滑裁剪、边框置顶、自适应液态玻璃菜单，并优化 macOS 音频流锁竞争。
+**此版本新增内容（0.1.30）：** 时间轴更紧凑，将声音波形合回 32 pt 应用条内；Windows 构建启用 /OPT:ICF 使回放窗口体积减少约 2.85 MiB；并汇总自商店 0.1.24 以来的全部升级：迁移至 Pion + Invar 引擎、显卡增量逐帧拖动与实时悬停预览、200 张缩略图显存 LRU 上限、多页中文字形图集、新版三分组图标底栏、拖动画面移动窗口与可自定义/清除的全局快捷键。
 
 ## Screenshots (1920×1080 or larger, English and Chinese sets, fixture recordings only)
 
