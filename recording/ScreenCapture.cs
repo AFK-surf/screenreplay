@@ -38,6 +38,22 @@ internal sealed class ScreenCapture : IDisposable
 
     public long LatestTime { get; private set; }
 
+    // The last stretch of at least GapTicks between two frames, for capture.gap in recorder.log.
+    public const long GapTicks = 1_500_000;
+    private long gapFrom, gapTo;
+    private int gaps;
+
+    public (long From, long To, int Count) LastGap
+    {
+        get
+        {
+            lock (gate)
+            {
+                return (gapFrom, gapTo, gaps);
+            }
+        }
+    }
+
     public long Frames { get; private set; }
 
     public CaptureTarget Target { get; }
@@ -249,6 +265,13 @@ internal sealed class ScreenCapture : IDisposable
                     gpu.Context.CopySubresourceRegion(latest, 0, 0, 0, 0, texture, 0, new Box(0, 0, 0, w, h, 1));
                 }
                 if (FrameTrace.On) FrameTrace.Note($"capture t={frame.SystemRelativeTime.Ticks / 10000.0:F2} surface={texture.NativePointer:x} {w}x{h}");
+                if (Frames > 0 && frameTicks - LatestTime >= GapTicks)
+                {
+                    gapFrom = LatestTime;
+                    gapTo = frameTicks;
+                    gaps++;
+                }
+
                 LatestTime = frame.SystemRelativeTime.Ticks;
                 Frames++;
                 // Signal under lock so SetEvent never races with CloseHandle in Dispose.

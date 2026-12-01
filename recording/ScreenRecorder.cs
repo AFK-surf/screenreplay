@@ -265,6 +265,7 @@ public sealed class ScreenRecorder : IAsyncDisposable
             var pendingFromStall = false;
             var stallTest = Environment.GetEnvironmentVariable("REPLAY_TEST_STALL") is not null;
             var stallTestRealInput = Environment.GetEnvironmentVariable("REPLAY_TEST_STALL_REAL_INPUT") == "1";
+            var gaps = new GapWatch();
             try
             {
                 while (!stopAsked)
@@ -272,6 +273,11 @@ public sealed class ScreenRecorder : IAsyncDisposable
                     Thread.Sleep(100);
                     var now = Native.NowHns();
                     var inputHns = options.Activity?.LastHns ?? 0;
+                    if (!primary.IsWindow && DisplayMemory.ScreenIsOn && gaps.Check(published, published.LastGap, now, inputHns, Native.GetCursorPos(out var cursorAt) ? cursorAt : null) is { } gapNote)
+                    {
+                        Report("info", "capture.gap", gapNote + $" (front={GapWatch.FrontApp()}, encoder skipped {Pace.Skipped} of {Pace.Encoded + Pace.Skipped} frames lately)");
+                    }
+
                     var fgHns = Volatile.Read(ref changedAt);
                     var poked = stallTest && !stallTestRealInput ? now : Math.Max(inputHns, fgHns);
                     stall.Observe(published.Frames, now, poked);
