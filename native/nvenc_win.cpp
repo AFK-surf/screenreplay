@@ -509,7 +509,7 @@ struct NvEncExporter::Impl {
 
   bool open(ID3D11Device *dev, ID3D11DeviceContext *ctx, const std::wstring &path,
             NvEncCodec ckind, int src_w, int src_h, int w, int h, int target_fps, int cq, bool want_audio,
-            bool crop) {
+            bool crop, int max_bps) {
     if (!dev || !ctx || w < 16 || h < 16) return false;
     kind = ckind;
     codec = (kind == NvEncCodec::Hevc) ? "HEVC (NVENC)" : (kind == NvEncCodec::H264 ? "H.264 (NVENC)" : "AV1 (NVENC)");
@@ -635,7 +635,7 @@ struct NvEncExporter::Impl {
     NV_ENC_PRESET_CONFIG pcfg = {};
     pcfg.version = NV_ENC_PRESET_CONFIG_VER;
     pcfg.presetCfg.version = NV_ENC_CONFIG_VER;
-    if (fn.nvEncGetEncodePresetConfigEx(enc, encode_guid, NV_ENC_PRESET_P7_GUID,
+    if (fn.nvEncGetEncodePresetConfigEx(enc, encode_guid, NV_ENC_PRESET_P5_GUID,
                                         NV_ENC_TUNING_INFO_HIGH_QUALITY, &pcfg) != NV_ENC_SUCCESS) {
       cleanup_nvenc();
       return false;
@@ -655,12 +655,14 @@ struct NvEncExporter::Impl {
     cfg.rcParams.version = NV_ENC_RC_PARAMS_VER;
     cfg.rcParams.rateControlMode = NV_ENC_PARAMS_RC_VBR;
     cfg.rcParams.averageBitRate = 0;
-    cfg.rcParams.maxBitRate = 0;
-    cfg.rcParams.vbvBufferSize = 0;
+    cfg.rcParams.maxBitRate = max_bps > 0 ? (uint32_t)max_bps : 0;
+    cfg.rcParams.vbvBufferSize = max_bps > 0 ? (uint32_t)max_bps : 0;
     cfg.rcParams.vbvInitialDelay = 0;
     cfg.rcParams.targetQuality = (uint8_t)std::max(1, std::min(51, cq));
     cfg.rcParams.targetQualityLSB = 0;
-    cfg.rcParams.multiPass = NV_ENC_TWO_PASS_FULL_RESOLUTION;
+    // P5 + quarter-resolution two-pass: on 4K60 recordings P7 full-resolution took 1.7x real time, 3x this, for
+    // 0.1-0.2 dB and under 9% size (RTX 5080); this keeps pace with the old MF export.
+    cfg.rcParams.multiPass = NV_ENC_TWO_PASS_QUARTER_RESOLUTION;
     cfg.rcParams.enableAQ = 1;
     cfg.rcParams.aqStrength = 8;
     if (cap_taq) cfg.rcParams.enableTemporalAQ = 1;
@@ -735,7 +737,7 @@ struct NvEncExporter::Impl {
     NV_ENC_INITIALIZE_PARAMS ip = {};
     ip.version = NV_ENC_INITIALIZE_PARAMS_VER;
     ip.encodeGUID = encode_guid;
-    ip.presetGUID = NV_ENC_PRESET_P7_GUID;
+    ip.presetGUID = NV_ENC_PRESET_P5_GUID;
     ip.tuningInfo = NV_ENC_TUNING_INFO_HIGH_QUALITY;
     ip.encodeWidth = (uint32_t)w;
     ip.encodeHeight = (uint32_t)h;
@@ -1112,8 +1114,8 @@ NvEncExporter::~NvEncExporter() = default;
 
 bool NvEncExporter::open(ID3D11Device *dev, ID3D11DeviceContext *ctx, const std::wstring &out_path,
                          NvEncCodec codec, int src_w, int src_h, int out_w, int out_h, int fps, int cq,
-                         bool want_audio, bool cropping) {
-  return impl->open(dev, ctx, out_path, codec, src_w, src_h, out_w, out_h, fps, cq, want_audio, cropping);
+                         bool want_audio, bool cropping, int max_bps) {
+  return impl->open(dev, ctx, out_path, codec, src_w, src_h, out_w, out_h, fps, cq, want_audio, cropping, max_bps);
 }
 
 bool NvEncExporter::write_nv12(ID3D11DeviceContext *ctx, ID3D11Texture2D *src_nv12, UINT src_sub,

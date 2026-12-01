@@ -170,7 +170,8 @@ HRESULT encoding_parameters(const Job &job, int level, IMFAttributes **out) {
       a->SetUINT32(CODECAPI_AVEncMPVGOPSize, (UINT32)(job.fps * 2));
       a->SetUINT32(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_Quality);
       a->SetUINT32(CODECAPI_AVEncCommonQuality, (UINT32)kMfQuality[job.codec][tier(job)]);
-      a->SetUINT32(CODECAPI_AVEncCommonQualityVsSpeed, 75u);
+      // PinShot's 75 took 2.4x as long on 4K60 recordings (NVIDIA MFT) for 0.3 dB; 50 keeps the old export's pace.
+      a->SetUINT32(CODECAPI_AVEncCommonQualityVsSpeed, 50u);
       *out = a.Detach();
       return S_OK;
     }
@@ -207,7 +208,7 @@ void hold_quality(const Job &job, IMFSinkWriter *writer, DWORD stream) {
     v.ulVal = value;
     return api->SetValue(&key, &v);
   };
-  set(CODECAPI_AVEncCommonQualityVsSpeed, 75u);
+  set(CODECAPI_AVEncCommonQualityVsSpeed, 50u);
   if (SUCCEEDED(set(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_Quality)) &&
       SUCCEEDED(set(CODECAPI_AVEncCommonQuality, (UINT32)kMfQuality[job.codec][tier(job)])))
     return;
@@ -1409,8 +1410,11 @@ HRESULT run(Job job, const std::atomic<bool> &stop, std::atomic<double> &told, G
   int first_w = 0, first_h = 0;
   if (!gif && job.quality >= 0 && nvenc_allowed() && nvenc_source(job, first_w, first_h)) {
     const NvEncCodec nc = job.codec == kHevc ? NvEncCodec::Hevc : job.codec == kAv1 ? NvEncCodec::Av1 : NvEncCodec::H264;
+    // Constant quality has no size of its own: on busy 4K game footage H.264 "high" ran to 92 Mbps. Peaks are held to
+    // 1.5x the tier's rate (job.bitrate), which quiet screen content never reaches.
     use_nvenc = nvenc.open(device.Get(), context.Get(), partial, nc, first_w, first_h, job.width, job.height, job.fps,
-                           kNvencCq[job.codec][tier(job)], sound, !job.crops.empty());
+                           kNvencCq[job.codec][tier(job)], sound, !job.crops.empty(),
+                           (int)std::min<int64_t>(INT_MAX, (int64_t)job.bitrate * 3 / 2));
   }
   if (gif) {
     if (!count) CHECK(animation.open(partial, job.width, job.height));

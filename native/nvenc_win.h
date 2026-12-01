@@ -25,7 +25,7 @@ struct NvEncExporter {
 
   bool open(ID3D11Device *dev, ID3D11DeviceContext *ctx, const std::wstring &out_path,
             NvEncCodec codec, int src_w, int src_h, int out_w, int out_h, int fps, int cq, bool want_audio,
-            bool cropping = false);
+            bool cropping = false, int max_bps = 0);
   // place: {sx, sy, sw, sh, dx, dy, dw, dh}, even values; the source rect is drawn into the destination rect and the
   // rest of the frame is black. dw == 0 gives an all-black frame. Needs open(..., cropping = true).
   bool write_nv12(ID3D11DeviceContext *ctx, ID3D11Texture2D *src_nv12, UINT src_sub,
