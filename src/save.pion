@@ -103,6 +103,31 @@ fn h264_estimate(w : Double, h : Double, fps : Int) -> Double {
     1.5
   dmin(150000000.0, dmax(1000000.0, rate))}
 
+// Bitrate a constant-quality export tier (0 low, 1 medium, 2 high) lands near on screen content; PinShot's RTX 5080
+// calibration of its Balanced / High / Original tiers. Sizes the estimate, and the bitrate if an encoder refuses
+// constant quality.
+fn tier_bps(codec : Int, q : Int, w : Double, h : Double, fps : Int) -> Double {
+  let f = imax(1, fps).to_double()
+  let ef = if f > 30.0 { 30.0 + (f - 30.0) * 0.35 } else { f }
+  let i = imax(0, imin(2, q))
+  let (bpp, lo) = match codec {
+    2 => ([0.023, 0.038, 0.062][i], [240000.0, 400000.0, 650000.0][i])
+    1 => ([0.024, 0.042, 0.072][i], [260000.0, 450000.0, 800000.0][i])
+    _ => ([0.036, 0.062, 0.110][i], [380000.0, 680000.0, 1200000.0][i])
+  }
+  dmin(150000000.0, dmax(lo, dmax(2.0, w) * dmax(2.0, h) * ef * bpp))}
+
+// Windows exports the custom tiers at constant quality; macOS still encodes them to a bitrate.
+fn quality_export() -> Bool {
+  !is_mac() && mode() == 2 && format() != 3}
+
+fn custom_rate(codec : Int, w : Double, h : Double, fps : Int) -> Double {
+  if quality_export() {
+    tier_bps(codec, export_quality.get(), w, h, fps)
+  } else {
+    h264_estimate(w, h, fps) * [0.5, 0.75, 1.0][export_quality.get()] * codec_factor(codec)
+  }}
+
 fn export_speed() -> Double {
   if clipping.get() { speed.get() } else { 1.0 }}
 
@@ -142,7 +167,6 @@ fn h264_fps(codec : Int, w : Int, h : Int, fps : Int) -> Int {
 fn export_plan() -> (Int, Int, Int, Double, Int) {
   let (sw, sh, sfps) = source_format()
   let secs = dmax(1.0, clip_out_len() / 1000.0)
-  let quality = [0.5, 0.75, 1.0][export_quality.get()]
   let codec = format()
   if codec == 3 {
     let (bw, bh) = if cropping() {
@@ -166,7 +190,7 @@ fn export_plan() -> (Int, Int, Int, Double, Int) {
     let rate = if mode() == 1 {
       dmin(h264_estimate(cw.to_double(), ch.to_double(), fps), dmax(250000.0, size_choices[export_size.get()] * 1048576.0 * 8.0 * 0.95 / secs - 128000.0))
     } else {
-      h264_estimate(cw.to_double(), ch.to_double(), fps) * quality * codec_factor(codec)
+      custom_rate(codec, cw.to_double(), ch.to_double(), fps)
     }
     let fps = h264_fps(codec, cw, ch, fps)
     return (cw, ch, fps, rate, codec)
@@ -194,7 +218,7 @@ fn export_plan() -> (Int, Int, Int, Double, Int) {
     let fps = if export_fps.get() > 0 { imin(export_fps.get(), sfps) } else { sfps }
     let fps = h264_fps(codec, even(sw * h / sh), even(h), fps)
     let w = sw * h / sh
-    let rate = h264_estimate(w, h, fps) * quality * codec_factor(codec)
+    let rate = custom_rate(codec, w, h, fps)
     (even(w), even(h), fps, rate, codec)
   }}
 
@@ -254,24 +278,37 @@ fn crop_thumb_key() -> Option[String] {
     Option::None
   }}
 
+fn recorded_bytes(a : Double, b : Double) -> Double {
+  data()
+  let base = t0()
+  let mut bytes = 0.0
+  for s in segs {
+    let from = s.start - base
+    let x = dmax(from, a)
+    let y = dmin(from + s.dur, b)
+    if y > x && s.dur > 0.0 {
+      bytes += s.size * (y - x) / s.dur
+    }
+  }
+  bytes}
+
 fn export_bytes() -> Double {
   let (a, b) = (clip_a.get(), clip_b.get())
   let secs = (b - a) / 1000.0 / export_speed()
   if mode() == 0 {
-    data()
-    let base = t0()
-    let mut bytes = 0.0
-    for s in segs {
-      let from = s.start - base
-      let x = dmax(from, a)
-      let y = dmin(from + s.dur, b)
-      if y > x && s.dur > 0.0 {
-        bytes += s.size * (y - x) / s.dur
-      }
-    }
-    bytes
+    recorded_bytes(a, b)
   } else if format() == 3 {
     gif_estimate.get()
+  } else if quality_export() {
+    // Constant quality follows how busy the picture is, which the recording's own size tells: scale it by the
+    // tier's rate against the recording's planned rate, within 0.2–1.15 of the tier's rate (PinShot's estimate).
+    let (_, _, _, rate, _) = export_plan()
+    let (sw, sh, _) = source_format()
+    let audio = 16000.0 * secs
+    let seen = dmax(4096.0, recorded_bytes(a, b) / export_speed() - audio)
+    let ratio = rate / dmax(1.0, planned_bitrate(sw, sh))
+    let cap = rate * secs / 8.0
+    dmin(cap * 1.15, dmax(cap * 0.2, seen * (0.22 + 0.78 * ratio))) + audio
   } else {
     let (_, _, _, rate, codec) = export_plan()
     let bytes = (rate + 128000.0) * secs / 8.0
@@ -523,9 +560,10 @@ fn export_now(copy : Bool) -> Unit {
   // For cropped GIFs, scale the source frame first so the cropped region matches target GIF width.
   let scale = if codec == 3 && cw > 0 { gif_scale(cw.to_double()) } else { 1.0 }
   let plan = clip_plan(clip_a.untracked(), clip_b.untracked())
-  let r = rp_export_start(cstr(plan), cstr(out), w, h, fps, rate.to_int(), codec, cstr(crops), scale, signals::untracked(export_speed))
+  let quality = if signals::untracked(quality_export) { export_quality.untracked() } else { -1 }
+  let r = rp_export_start(cstr(plan), cstr(out), w, h, fps, rate.to_int(), codec, cstr(crops), scale, signals::untracked(export_speed), quality)
   let said = crops.replace("\t", ",").replace("\n", ";")
-  hostapi::log("REPLAY export \{r} \{format_label(codec)} \{w}x\{h}@\{fps} rate=\{rate.to_int()} est=\{signals::untracked(export_bytes).to_int()} crops=\{said} \{out}")
+  hostapi::log("REPLAY export \{r} \{format_label(codec)} \{w}x\{h}@\{fps} q=\{quality} rate=\{rate.to_int()} est=\{signals::untracked(export_bytes).to_int()} crops=\{said} \{out}")
   if r == 0 {
     export_out.set(out)
     set_export_busy(true)

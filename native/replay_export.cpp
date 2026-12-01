@@ -7,6 +7,7 @@
 #include <mfreadwrite.h>
 #include <mferror.h>
 #include <codecapi.h>
+#include <icodecapi.h>
 #include <wrl/client.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,6 +24,7 @@
 #include <cstdlib>
 #include "moonbit.h"
 #include "wsola.h"
+#include "nvenc_win.h"
 
 #pragma comment(lib, "mfplat.lib")
 #pragma comment(lib, "mfreadwrite.lib")
@@ -59,6 +61,7 @@ struct Job {
   int srcWidth = 0, srcHeight = 0;
   int bt601 = 0, full = 0;
   int codec = kH264;
+  int quality = -1;  // -1: hit job.bitrate; 0..2: low, medium, high at constant quality
   double scale = 1.0;
   double speed = 1.0;
   LONGLONG total = 1;
@@ -84,11 +87,18 @@ std::wstring wide(const char *utf8) {
     if (FAILED(hr_)) return hr_; \
   } while (0)
 
+// Constant-quality ladders from PinShot's RTX 5080 calibration (its Balanced / High / Original tiers), by Codec.
+const int kNvencCq[3][3] = {{31, 26, 21}, {33, 27, 22}, {41, 34, 28}};
+const int kMfQuality[3][3] = {{58, 72, 86}, {54, 70, 86}, {56, 72, 88}};
+
+int tier(const Job &job) { return std::max(0, std::min(2, job.quality)); }
+
 HRESULT video_output_type(const Job &job, IMFMediaType **out) {
   ComPtr<IMFMediaType> t;
   CHECK(MFCreateMediaType(&t));
   CHECK(t->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video));
   CHECK(t->SetGUID(MF_MT_SUBTYPE, job.codec == kHevc ? MFVideoFormat_HEVC : job.codec == kAv1 ? MFVideoFormat_AV1 : MFVideoFormat_H264));
+  // Microsoft's H.264 encoder needs a bitrate on its output type even when it is run at constant quality.
   CHECK(t->SetUINT32(MF_MT_AVG_BITRATE, (UINT32)job.bitrate));
   CHECK(t->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive));
   CHECK(MFSetAttributeSize(t.Get(), MF_MT_FRAME_SIZE, job.width, job.height));
@@ -149,10 +159,25 @@ HRESULT aac_type(IMFMediaType **out) {
   return S_OK;
 }
 
-// Rate-control fallback ladder (strictest first). NVIDIA AV1 pads static frames to full bitrate unless
-// MinQP is set, so AV1 tries PeakConstrainedVBR + MinQP=14 before falling back.
+// Rate-control fallback ladder (strictest first). A quality job first asks for constant quality: peak-constrained
+// VBR starves scrolling frames of short clips. NVIDIA AV1 pads static frames to full bitrate unless MinQP is set, so
+// AV1 tries PeakConstrainedVBR + MinQP=14 before falling back.
 HRESULT encoding_parameters(const Job &job, int level, IMFAttributes **out) {
   *out = nullptr;
+  if (job.quality >= 0) {
+    if (level == 0) {
+      ComPtr<IMFAttributes> a;
+      CHECK(MFCreateAttributes(&a, 4));
+      a->SetUINT32(CODECAPI_AVEncMPVGOPSize, (UINT32)(job.fps * 2));
+      a->SetUINT32(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_Quality);
+      a->SetUINT32(CODECAPI_AVEncCommonQuality, (UINT32)kMfQuality[job.codec][tier(job)]);
+      // PinShot's 75 took 2.4x as long on 4K60 recordings (NVIDIA MFT) for 0.3 dB; 50 keeps the old export's pace.
+      a->SetUINT32(CODECAPI_AVEncCommonQualityVsSpeed, 50u);
+      *out = a.Detach();
+      return S_OK;
+    }
+    level--;
+  }
   // step: 0 peak+MinQP (AV1), 1 peak, 2 avg, 3 encoder default
   const int step = job.codec == kAv1 ? level : level + 1;
   if (step >= 3) return S_OK;
@@ -172,12 +197,82 @@ HRESULT encoding_parameters(const Job &job, int level, IMFAttributes **out) {
   return S_OK;
 }
 
+// The sink writer can take constant quality as an attribute yet leave the encoder on its default rate control;
+// read it back through ICodecAPI and fall back to peak-constrained VBR when the encoder refuses it.
+void hold_quality(const Job &job, IMFSinkWriter *writer, DWORD stream) {
+  ComPtr<ICodecAPI> api;
+  if (FAILED(writer->GetServiceForStream(stream, GUID_NULL, IID_PPV_ARGS(&api)))) return;
+  auto set = [&](const GUID &key, UINT32 value) {
+    VARIANT v;
+    VariantInit(&v);
+    v.vt = VT_UI4;
+    v.ulVal = value;
+    return api->SetValue(&key, &v);
+  };
+  set(CODECAPI_AVEncCommonQualityVsSpeed, 50u);
+  if (SUCCEEDED(set(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_Quality)) &&
+      SUCCEEDED(set(CODECAPI_AVEncCommonQuality, (UINT32)kMfQuality[job.codec][tier(job)]))) {
+    VARIANT got;
+    VariantInit(&got);
+    if (FAILED(api->GetValue(&CODECAPI_AVEncCommonRateControlMode, &got)) ||
+        (got.vt == VT_UI4 && got.ulVal == (ULONG)eAVEncCommonRateControlMode_Quality))
+      return;
+  }
+  set(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_PeakConstrainedVBR);
+  set(CODECAPI_AVEncCommonMeanBitRate, (UINT32)job.bitrate);
+  set(CODECAPI_AVEncCommonMaxBitRate, (UINT32)job.bitrate);
+  set(CODECAPI_AVEncCommonBufferSize, (UINT32)((uint64_t)job.bitrate * 250 / 1000));
+  if (job.codec == kAv1) set(CODECAPI_AVEncVideoMinQP, 14);
+}
+
 const Crop &crop_at(const Job &job, LONGLONG t) {
   size_t i = 0;
   for (size_t k = 0; k < job.crops.size(); k++) {
     if (job.crops[k].at <= t) i = k;
   }
   return job.crops[i];
+}
+
+// Where crop c of a tw x th NV12 frame lands in the job.width x job.height output (centred, black around it).
+// False when nothing of it shows.
+bool crop_rects(const Job &job, const Crop &c, UINT32 tw, UINT32 th, RECT &srect, RECT &drect) {
+  const int dw = job.width, dh = job.height;
+  const int cw = c.w < 2 || c.h < 2 ? 0 : std::min(c.w, dw), ch = cw == 0 ? 0 : std::min(c.h, dh);
+  const int ox = (dw - cw) / 2, oy = (dh - ch) / 2;
+  int sx = c.rx, sy = c.ry;
+  int sw = job.scale < 1.0 ? (int)(cw / job.scale + 0.5) : cw;
+  int sh = job.scale < 1.0 ? (int)(ch / job.scale + 0.5) : ch;
+  int dx = ox, dy = oy, w = cw, h = ch;
+  if (sx < 0) {
+    int cut = (int)(-sx * job.scale + 0.5);
+    dx += cut;
+    w -= cut;
+    sw += sx;
+    sx = 0;
+  }
+  if (sy < 0) {
+    int cut = (int)(-sy * job.scale + 0.5);
+    dy += cut;
+    h -= cut;
+    sh += sy;
+    sy = 0;
+  }
+  if (sx + sw > (int)tw) {
+    int over = sx + sw - (int)tw;
+    sw = (int)tw - sx;
+    w -= (int)(over * job.scale + 0.5);
+  }
+  if (sy + sh > (int)th) {
+    int over = sy + sh - (int)th;
+    sh = (int)th - sy;
+    h -= (int)(over * job.scale + 0.5);
+  }
+  if (w <= 0 || h <= 0 || sw < 2 || sh < 2) return false;
+  srect = {sx & ~1, sy & ~1, std::min<LONG>((LONG)tw, (sx + sw + 1) & ~1), std::min<LONG>((LONG)th, (sy + sh + 1) & ~1)};
+  if (srect.right <= srect.left) srect.right = std::min<LONG>((LONG)tw, srect.left + 2);
+  if (srect.bottom <= srect.top) srect.bottom = std::min<LONG>((LONG)th, srect.top + 2);
+  drect = {dx, dy, std::min(dw, dx + w), std::min(dh, dy + h)};
+  return true;
 }
 
 struct GpuCropper {
@@ -261,36 +356,8 @@ struct GpuCropper {
       UINT32 tw = fw & ~1u, th = fh & ~1u;
       if (tw < 2 || th < 2) return E_FAIL;
 
-      int sx = c.rx, sy = c.ry;
-      int sw = job.scale < 1.0 ? (int)(cw / job.scale + 0.5) : cw;
-      int sh = job.scale < 1.0 ? (int)(ch / job.scale + 0.5) : ch;
-      int dx = ox, dy = oy, w = cw, h = ch;
-      if (sx < 0) {
-        int cut = (int)(-sx * job.scale + 0.5);
-        dx += cut;
-        w -= cut;
-        sw += sx;
-        sx = 0;
-      }
-      if (sy < 0) {
-        int cut = (int)(-sy * job.scale + 0.5);
-        dy += cut;
-        h -= cut;
-        sh += sy;
-        sy = 0;
-      }
-      if (sx + sw > (int)tw) {
-        int over = sx + sw - (int)tw;
-        sw = (int)tw - sx;
-        w -= (int)(over * job.scale + 0.5);
-      }
-      if (sy + sh > (int)th) {
-        int over = sy + sh - (int)th;
-        sh = (int)th - sy;
-        h -= (int)(over * job.scale + 0.5);
-      }
-
-      if (w <= 0 || h <= 0 || sw < 2 || sh < 2) {
+      RECT srect, drect;
+      if (!crop_rects(job, c, tw, th, srect, drect)) {
         CHECK(clear_black(dst_tex.Get()));
       } else {
         if (!nv12 || nv12_w != tw || nv12_h != th) {
@@ -324,7 +391,7 @@ struct GpuCropper {
           cd.OutputFrameRate = {(UINT)job.fps, 1};
           cd.OutputWidth = (UINT)dw;
           cd.OutputHeight = (UINT)dh;
-          cd.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
+          cd.Usage = D3D11_VIDEO_USAGE_OPTIMAL_QUALITY;
           CHECK(vdev->CreateVideoProcessorEnumerator(&cd, &vpe));
           CHECK(vdev->CreateVideoProcessor(vpe.Get(), 0, &vp));
           vp_in_w = tw;
@@ -367,10 +434,6 @@ struct GpuCropper {
         out_cs.RGB_Range = 0;
         vctx->VideoProcessorSetOutputColorSpace(vp.Get(), &out_cs);
 
-        RECT srect = {sx & ~1, sy & ~1, std::min<LONG>((LONG)tw, (sx + sw + 1) & ~1), std::min<LONG>((LONG)th, (sy + sh + 1) & ~1)};
-        if (srect.right <= srect.left) srect.right = std::min<LONG>((LONG)tw, srect.left + 2);
-        if (srect.bottom <= srect.top) srect.bottom = std::min<LONG>((LONG)th, srect.top + 2);
-        RECT drect = {dx, dy, std::min(dw, dx + w), std::min(dh, dy + h)};
         RECT trect = {0, 0, dw, dh};
         vctx->VideoProcessorSetStreamSourceRect(vp.Get(), 0, TRUE, &srect);
         vctx->VideoProcessorSetStreamDestRect(vp.Get(), 0, TRUE, &drect);
@@ -1258,6 +1321,51 @@ bool any_sound(const Job &job) {
   return false;
 }
 
+// Picture size (display aperture when coded larger) and colour of a reader's first video stream.
+void native_shape(IMFSourceReader *reader, UINT32 &w, UINT32 &h, int &bt601, int &full) {
+  w = h = 0;
+  bt601 = full = 0;
+  ComPtr<IMFMediaType> nat;
+  if (FAILED(reader->GetNativeMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &nat))) return;
+  MFGetAttributeSize(nat.Get(), MF_MT_FRAME_SIZE, &w, &h);
+  MFVideoArea area{};
+  UINT32 cb = 0;
+  if ((SUCCEEDED(nat->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE, (UINT8 *)&area, sizeof area, &cb)) ||
+       SUCCEEDED(nat->GetBlob(MF_MT_GEOMETRIC_APERTURE, (UINT8 *)&area, sizeof area, &cb))) &&
+      cb == sizeof area && area.Area.cx > 0 && area.Area.cy > 0) {
+    w = (UINT32)area.Area.cx;
+    h = (UINT32)area.Area.cy;
+  }
+  UINT32 m = 0, r = 0;
+  bt601 = SUCCEEDED(nat->GetUINT32(MF_MT_YUV_MATRIX, &m)) && m == MFVideoTransferMatrix_BT601;
+  full = SUCCEEDED(nat->GetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, &r)) && r == MFNominalRange_0_255;
+}
+
+bool nvenc_allowed() {
+  char v[8] = {};
+  DWORD n = GetEnvironmentVariableA("SCREENREPLAY_NO_NVENC", v, sizeof v);
+  return n == 0 || n >= sizeof v || strcmp(v, "0") == 0;
+}
+
+// NVENC takes the decoded NV12 frames as they are, so every part must be BT.709 limited range; gives the first
+// part's picture size.
+bool nvenc_source(const Job &job, int &w, int &h) {
+  w = h = 0;
+  for (const auto &part : job.parts) {
+    ComPtr<IMFSourceReader> reader;
+    if (FAILED(MFCreateSourceReaderFromURL(part.path.c_str(), nullptr, &reader))) return false;
+    UINT32 pw = 0, ph = 0;
+    int bt601 = 0, full = 0;
+    native_shape(reader.Get(), pw, ph, bt601, full);
+    if (pw < 16 || ph < 16 || bt601 || full) return false;
+    if (w == 0) {
+      w = (int)pw;
+      h = (int)ph;
+    }
+  }
+  return w > 0;
+}
+
 std::wstring partial_of(const Job &job) { return job.output + (job.codec == kGif ? L".partial.gif" : L".partial.mp4"); }
 
 struct ExportDevice {
@@ -1302,9 +1410,21 @@ HRESULT run(Job job, const std::atomic<bool> &stop, std::atomic<double> &told, G
   ComPtr<IMFSinkWriter> writer;
   DWORD vout = 0, aout = 0;
   ComPtr<IMFMediaType> ai;
+  if (sound) CHECK(pcm_type(&ai));
+  NvEncExporter nvenc;
+  bool use_nvenc = false;
+  int first_w = 0, first_h = 0;
+  if (!gif && job.quality >= 0 && nvenc_allowed() && nvenc_source(job, first_w, first_h)) {
+    const NvEncCodec nc = job.codec == kHevc ? NvEncCodec::Hevc : job.codec == kAv1 ? NvEncCodec::Av1 : NvEncCodec::H264;
+    // Constant quality has no size of its own: on busy 4K game footage H.264 "high" ran to 92 Mbps. Peaks are held to
+    // 1.5x the tier's rate (job.bitrate), which quiet screen content never reaches.
+    use_nvenc = nvenc.open(device.Get(), context.Get(), partial, nc, first_w, first_h, job.width, job.height, job.fps,
+                           kNvencCq[job.codec][tier(job)], sound, !job.crops.empty(),
+                           (int)std::min<int64_t>(INT_MAX, (int64_t)job.bitrate * 3 / 2));
+  }
   if (gif) {
     if (!count) CHECK(animation.open(partial, job.width, job.height));
-  } else {
+  } else if (!use_nvenc) {
     ComPtr<IMFAttributes> wattrs;
     CHECK(MFCreateAttributes(&wattrs, 3));
     wattrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
@@ -1316,16 +1436,17 @@ HRESULT run(Job job, const std::atomic<bool> &stop, std::atomic<double> &told, G
     CHECK(video_input_type(job, &vi));
     if (!job.crops.empty()) vi->SetUINT32(MF_MT_DEFAULT_STRIDE, (UINT32)(job.width * 4));
     HRESULT set = E_FAIL;
-    for (int level = 0; level < 4 && FAILED(set); level++) {
+    int level = 0;
+    for (; level < 5 && FAILED(set); level++) {
       ComPtr<IMFAttributes> p;
       CHECK(encoding_parameters(job, level, &p));
       set = writer->SetInputMediaType(vout, vi.Get(), p.Get());
     }
     CHECK(set);
+    if (job.quality >= 0 && level == 1) hold_quality(job, writer.Get(), vout);
     if (sound) {
       CHECK(aac_type(&ao));
       CHECK(writer->AddStream(ao.Get(), &aout));
-      CHECK(pcm_type(&ai));
       CHECK(writer->SetInputMediaType(aout, ai.Get(), nullptr));
     }
     CHECK(writer->BeginWriting());
@@ -1338,6 +1459,40 @@ HRESULT run(Job job, const std::atomic<bool> &stop, std::atomic<double> &told, G
   LONGLONG held_src = 0;
   // t: where the frame lands in the export; src: where it is in the selection (crops follow that).
   auto put = [&](IMFSample *sample, LONGLONG t, LONGLONG src) -> HRESULT {
+    if (use_nvenc) {
+      ComPtr<IMFMediaBuffer> b;
+      ComPtr<IMFDXGIBuffer> dxgi;
+      ComPtr<ID3D11Texture2D> tex;
+      UINT sub = 0;
+      CHECK(sample->GetBufferByIndex(0, &b));
+      CHECK(b.As(&dxgi));
+      CHECK(dxgi->GetResource(IID_PPV_ARGS(&tex)));
+      CHECK(dxgi->GetSubresourceIndex(&sub));
+      int place[8] = {0, 0, 2, 2, 0, 0, 0, 0};
+      if (!job.crops.empty()) {
+        RECT sr, dr;
+        if (crop_rects(job, crop_at(job, src), (UINT32)job.srcWidth & ~1u, (UINT32)job.srcHeight & ~1u, sr, dr)) {
+          dr = {dr.left & ~1, dr.top & ~1, dr.right & ~1, dr.bottom & ~1};
+          int sw = sr.right - sr.left, sh = sr.bottom - sr.top, dw = dr.right - dr.left, dh = dr.bottom - dr.top;
+          // Unscaled crops stay pixel for pixel: evening the rects may leave them a pixel or two apart.
+          if (job.scale >= 1.0) {
+            sw = dw = std::min(sw, dw);
+            sh = dh = std::min(sh, dh);
+          }
+          if (sw >= 2 && sh >= 2 && dw >= 2 && dh >= 2) {
+            const int p[8] = {sr.left, sr.top, sw, sh, dr.left, dr.top, dw, dh};
+            memcpy(place, p, sizeof p);
+          }
+        }
+      }
+      if (!nvenc.write_nv12(context.Get(), tex.Get(), sub, job.srcWidth, job.srcHeight, t, frame,
+                            job.crops.empty() ? nullptr : place))
+        return E_FAIL;
+      next_video = t + frame - frame / 10;
+      done = std::max(done, src);
+      told.store(std::min(0.99, (double)done / (double)job.total));
+      return S_OK;
+    }
     ComPtr<IMFSample> f = sample;
     if (!job.crops.empty()) {
       f.Reset();
@@ -1366,6 +1521,10 @@ HRESULT run(Job job, const std::atomic<bool> &stop, std::atomic<double> &told, G
     held_src = src;
     return S_OK;
   };
+  auto write_audio = [&](IMFSample *s) -> HRESULT {
+    if (use_nvenc) return nvenc.write_audio_sample(s) ? S_OK : E_FAIL;
+    return writer->WriteSample(aout, s);
+  };
   std::unique_ptr<Wsola> stretch;
   if (sound && sped) stretch.reset(new Wsola(job.speed));
   LONGLONG fed_to = 0;    // where in the selection the audio fed to the stretcher reaches
@@ -1389,7 +1548,7 @@ HRESULT run(Job job, const std::atomic<bool> &stop, std::atomic<double> &told, G
     s->SetSampleDuration(frames * 10000000LL / 48000);
     audio_out += frames;
     stretched.clear();
-    return writer->WriteSample(aout, s.Get());
+    return write_audio(s.Get());
   };
   auto stretch_audio = [&](IMFSample *sample, LONGLONG src) -> HRESULT {
     ComPtr<IMFMediaBuffer> buf;
@@ -1414,7 +1573,22 @@ HRESULT run(Job job, const std::atomic<bool> &stop, std::atomic<double> &told, G
     rattrs->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
     ComPtr<IMFSourceReader> reader;
     CHECK(MFCreateSourceReaderFromURL(part.path.c_str(), rattrs.Get(), &reader));
-    if (job.crops.empty()) {
+    if (use_nvenc) {
+      UINT32 w = 0, h = 0;
+      native_shape(reader.Get(), w, h, job.bt601, job.full);
+      ComPtr<IMFMediaType> want;
+      CHECK(MFCreateMediaType(&want));
+      want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+      want->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
+      CHECK(reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, want.Get()));
+      if (w == 0 || h == 0) {
+        ComPtr<IMFMediaType> got;
+        if (SUCCEEDED(reader->GetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, &got)))
+          MFGetAttributeSize(got.Get(), MF_MT_FRAME_SIZE, &w, &h);
+      }
+      job.srcWidth = (int)w & ~1;
+      job.srcHeight = (int)h & ~1;
+    } else if (job.crops.empty()) {
       ComPtr<IMFMediaType> want;
       CHECK(MFCreateMediaType(&want));
       want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
@@ -1423,22 +1597,7 @@ HRESULT run(Job job, const std::atomic<bool> &stop, std::atomic<double> &told, G
       CHECK(reader->SetCurrentMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, want.Get()));
     } else {
       UINT32 w = 0, h = 0;
-      job.bt601 = job.full = 0;
-      ComPtr<IMFMediaType> nat;
-      if (SUCCEEDED(reader->GetNativeMediaType((DWORD)MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, &nat))) {
-        MFGetAttributeSize(nat.Get(), MF_MT_FRAME_SIZE, &w, &h);
-        MFVideoArea area{};
-        UINT32 cb = 0;
-        if ((SUCCEEDED(nat->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE, (UINT8 *)&area, sizeof area, &cb)) ||
-             SUCCEEDED(nat->GetBlob(MF_MT_GEOMETRIC_APERTURE, (UINT8 *)&area, sizeof area, &cb))) &&
-            cb == sizeof area && area.Area.cx > 0 && area.Area.cy > 0) {
-          w = (UINT32)area.Area.cx;
-          h = (UINT32)area.Area.cy;
-        }
-        UINT32 m = 0, r = 0;
-        job.bt601 = SUCCEEDED(nat->GetUINT32(MF_MT_YUV_MATRIX, &m)) && m == MFVideoTransferMatrix_BT601;
-        job.full = SUCCEEDED(nat->GetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, &r)) && r == MFNominalRange_0_255;
-      }
+      native_shape(reader.Get(), w, h, job.bt601, job.full);
       ComPtr<IMFMediaType> want;
       CHECK(MFCreateMediaType(&want));
       want->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
@@ -1520,7 +1679,7 @@ HRESULT run(Job job, const std::atomic<bool> &stop, std::atomic<double> &told, G
         CHECK(stretch_audio(sample.Get(), out));
       } else {
         sample->SetSampleTime(out);
-        CHECK(writer->WriteSample(aout, sample.Get()));
+        CHECK(write_audio(sample.Get()));
       }
     }
     if (held) {
@@ -1538,16 +1697,22 @@ HRESULT run(Job job, const std::atomic<bool> &stop, std::atomic<double> &told, G
       if ((LONGLONG)stretched.size() / 2 > most) stretched.resize((size_t)std::max<LONGLONG>(0, most) * 2);
       CHECK(write_stretched());
     }
-    CHECK(writer->Finalize());
-    writer.Reset();
-    if (job.codec == kAv1) CHECK(av1_sized(partial, job.width, job.height));
-    else if (job.codec == kHevc) hevc_hvc1(partial);
+    if (use_nvenc) {
+      if (nvenc.finish(false) == 0) return E_FAIL;
+      if (job.codec == kHevc) hevc_hvc1(partial);
+    } else {
+      CHECK(writer->Finalize());
+      writer.Reset();
+      if (job.codec == kAv1) CHECK(av1_sized(partial, job.width, job.height));
+      else if (job.codec == kHevc) hevc_hvc1(partial);
+    }
   }
   if (!MoveFileExW(partial.c_str(), job.output.c_str(), MOVEFILE_WRITE_THROUGH)) return HRESULT_FROM_WIN32(GetLastError());
   return S_OK;
 }
 
-bool make_job(const char *plan, const char *crops, int width, int height, int fps, int bitrate, int codec, double scale, double speed, Job &job) {
+bool make_job(const char *plan, const char *crops, int width, int height, int fps, int bitrate, int codec, double scale, double speed,
+              int quality, Job &job) {
   job.width = width & ~1;
   job.height = height & ~1;
   job.fps = fps > 0 ? fps : 30;
@@ -1555,6 +1720,7 @@ bool make_job(const char *plan, const char *crops, int width, int height, int fp
   // Reserve 2% headroom for audio/container overhead under AV1 bitrate control.
   if (codec == kAv1) job.bitrate = (int)((int64_t)job.bitrate * 98 / 100);
   job.codec = codec >= kH264 && codec <= kGif ? codec : kH264;
+  job.quality = job.codec != kGif && quality >= 0 ? std::min(quality, 2) : -1;
   job.scale = scale > 0.0 && scale < 1.0 ? scale : 1.0;
   job.speed = speed >= 0.25 && speed <= 32.0 ? speed : 1.0;
   for (const char *c = crops; *c;) {
@@ -1677,15 +1843,17 @@ static void exit_registered() {
 }
 
 // plan: "path\toffsetMs\ttrimStartMs\tendMs" lines; crops: "ms\tx\ty\tw\th" lines; codec: 0 H264, 1 HEVC, 2 AV1, 3 GIF.
+// quality: -1 encodes to bitrate; 0 low, 1 medium, 2 high at constant quality (NVENC when there is one).
 // Returns 0 started, -1 already running, -2 empty job.
 extern "C" int32_t rp_export_start(moonbit_bytes_t plan, moonbit_bytes_t output, int32_t width, int32_t height, int32_t fps,
-                                   int32_t bitrate, int32_t codec, moonbit_bytes_t crops, double scale, double speed) {
+                                   int32_t bitrate, int32_t codec, moonbit_bytes_t crops, double scale, double speed,
+                                   int32_t quality) {
   std::lock_guard<std::mutex> lock(mu);
   if (state.load() == 1) return -1;
   if (worker.joinable()) worker.join();
   Job job;
   job.output = wide((const char *)output);
-  if (!make_job((const char *)plan, (const char *)crops, width, height, fps, bitrate, codec, scale, speed, job)) return -2;
+  if (!make_job((const char *)plan, (const char *)crops, width, height, fps, bitrate, codec, scale, speed, quality, job)) return -2;
   cancel.store(false);
   progress.store(0.0);
   failure.store(0);
@@ -1716,7 +1884,7 @@ extern "C" int32_t rp_export_start(moonbit_bytes_t plan, moonbit_bytes_t output,
 extern "C" void rp_gif_estimate_start(moonbit_bytes_t plan, int32_t width, int32_t height, int32_t fps, moonbit_bytes_t crops, double scale,
                                       double speed) {
   Job job;
-  const bool made = make_job((const char *)plan, (const char *)crops, width, height, fps, 0, kGif, scale, speed, job);
+  const bool made = make_job((const char *)plan, (const char *)crops, width, height, fps, 0, kGif, scale, speed, -1, job);
   std::lock_guard<std::mutex> lock(estimate_mu);
   estimate_stop.store(true);
   estimate_gen++;

@@ -28,6 +28,7 @@ c_sources = [
   "native/replay_mf.cpp",
   "native/replay_index.cpp",
   "native/replay_export.cpp",
+  "native/nvenc_win.cpp",
   "native/replay_play.cpp",
   "native/replay_gif.cpp",
 ]
@@ -45,6 +46,7 @@ libs = [
   "shlwapi",
   "winmm",
   "d3d11",
+  "d3dcompiler",
   "dxgi",
   "windowscodecs",
   "propsys",
