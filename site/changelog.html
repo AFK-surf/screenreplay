@@ -51,6 +51,14 @@ footer { border-top: 1px solid var(--hair); padding: 24px 0 36px; color: var(--t
     <h1 data-zh="更新日志" data-en="Changelog">更新日志</h1>
 
     <article class="ver-card">
+      <div class="ver-head"><h2>0.1.31</h2><span>2026-12-01</span></div>
+      <ul>
+        <li data-zh="NVIDIA 显卡上 H.264 / H.265 / AV1 导出改用 NVENC 恒定画质编码，并在显卡上用 Mitchell 高质量缩放：桌面片段体积降到原来的 25–55%，画质持平或更好；游戏画面不再因码率不够而发糊。" data-en="On NVIDIA graphics, H.264 / H.265 / AV1 exports now use NVENC at constant quality with high-quality Mitchell GPU downscaling: desktop clips come out at 25–55% of the size at the same or better quality, and busy game footage no longer turns blurry from too little bitrate.">NVIDIA 显卡上 H.264 / H.265 / AV1 导出改用 NVENC 恒定画质编码，并在显卡上用 Mitchell 高质量缩放：桌面片段体积降到原来的 25–55%，画质持平或更好；游戏画面不再因码率不够而发糊。</li>
+        <li data-zh="区域裁剪导出同样走 NVENC；其他显卡改用 Media Foundation 恒定画质编码，「按目标大小」导出保持不变；4K60 录像导出速度与之前持平。" data-en="Cropped exports use NVENC too; other graphics use constant-quality Media Foundation encoding, and &quot;by target size&quot; exports are unchanged. Export speed on 4K60 recordings stays the same.">区域裁剪导出同样走 NVENC；其他显卡改用 Media Foundation 恒定画质编码，「按目标大小」导出保持不变；4K60 录像导出速度与之前持平。</li>
+      </ul>
+    </article>
+
+    <article class="ver-card">
       <div class="ver-head"><h2>0.1.30</h2><span>2026-11-30</span></div>
       <ul>
         <li data-zh="时间轴更紧凑：将声音波形重新合并回 32 pt 应用条内，留出更多画面预览空间。" data-en="More compact timeline: merged the audio waveform back into the 32 pt app bar for more vertical video space.">时间轴更紧凑：将声音波形重新合并回 32 pt 应用条内，留出更多画面预览空间。</li>
