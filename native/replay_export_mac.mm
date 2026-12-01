@@ -749,7 +749,9 @@ static void gif_estimator_loop() {
 }
 
 extern "C" int32_t rp_export_start(moonbit_bytes_t plan, moonbit_bytes_t output, int32_t width, int32_t height, int32_t fps,
-                                   int32_t bitrate, int32_t codec, moonbit_bytes_t crops, double scale, double speed) {
+                                   int32_t bitrate, int32_t codec, moonbit_bytes_t crops, double scale, double speed,
+                                   int32_t quality) {
+  (void)quality;
   std::lock_guard<std::mutex> lock(g_export_mu);
   if (g_export_state.load() == 1) return -1;
 
