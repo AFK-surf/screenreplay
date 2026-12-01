@@ -296,7 +296,13 @@ struct NvEncExporter::Impl {
   LONGLONG pts_offset = 0;
   LONGLONG last_dts = 0;
   bool has_last_dts = false;
+  // Input times in input (display) order. ScreenReplay hands frames only when the picture changed, so times are
+  // sparse: a packet's DTS is the input time `reorder` frames back, not a fixed shift of its own PTS.
   std::deque<LONGLONG> input_pts;
+  int reorder = 0;
+  LONGLONG frame_dur = 0;
+  int64_t emitted = 0;
+  bool discard = false;
   HANDLE eos_evt = NULL;
 
   struct Slot {
@@ -374,6 +380,7 @@ struct NvEncExporter::Impl {
     }
     inflight.clear();
     input_pts.clear();
+    emitted = 0;
     has_last_dts = false;
     last_dts = 0;
     pool.clear();
@@ -401,7 +408,9 @@ struct NvEncExporter::Impl {
     lb.outputBitstream = s.bs;
     bool ok = false;
     if (fn.nvEncLockBitstream(enc, &lb) == NV_ENC_SUCCESS) {
-      if (lb.bitstreamSizeInBytes > 0 && lb.bitstreamBufferPtr) {
+      if (discard) {
+        ok = true;
+      } else if (lb.bitstreamSizeInBytes > 0 && lb.bitstreamBufferPtr) {
         ComPtr<IMFMediaBuffer> buf;
         BYTE *dst = NULL;
         if (SUCCEEDED(MFCreateMemoryBuffer(lb.bitstreamSizeInBytes, &buf)) &&
@@ -414,8 +423,15 @@ struct NvEncExporter::Impl {
             sample->AddBuffer(buf.Get());
             LONGLONG out_pts = (LONGLONG)lb.outputTimeStamp + pts_offset;
             if (use_dts) {
-              LONGLONG dts = !input_pts.empty() ? input_pts.front() : out_pts;
-              if (!input_pts.empty()) input_pts.pop_front();
+              LONGLONG dts;
+              if (emitted < reorder || input_pts.empty()) {
+                dts = (input_pts.empty() ? (LONGLONG)lb.outputTimeStamp : input_pts.front()) - (reorder - emitted) * frame_dur;
+              } else {
+                dts = input_pts.front();
+                input_pts.pop_front();
+              }
+              emitted++;
+              dts += pts_offset;
               if (dts > out_pts) dts = out_pts;
               if (has_last_dts && dts <= last_dts) dts = last_dts + 1;
               if (out_pts < dts) out_pts = dts;
@@ -650,7 +666,9 @@ struct NvEncExporter::Impl {
     bool bref_mid = (bf >= 2 && cap_bref != 0);
     cfg.frameIntervalP = (uint32_t)(bf + 1);
     use_dts = (kind != NvEncCodec::Av1 && bf > 0);
-    pts_offset = use_dts ? (LONGLONG)(bref_mid ? 2 : 1) * ((10000000LL + fps - 1) / fps) : 0;
+    reorder = use_dts ? (bref_mid ? 2 : 1) : 0;
+    frame_dur = (10000000LL + fps - 1) / fps;
+    pts_offset = (LONGLONG)reorder * frame_dur;
 
     cfg.rcParams.version = NV_ENC_RC_PARAMS_VER;
     cfg.rcParams.rateControlMode = NV_ENC_PARAMS_RC_VBR;
@@ -928,6 +946,12 @@ struct NvEncExporter::Impl {
       }
     }
 
+    if (want_audio && !audio_ok) {
+      writer.Reset();
+      DeleteFileW(out_path.c_str());
+      cleanup_nvenc();
+      return false;
+    }
     if (FAILED(writer->BeginWriting())) {
       writer.Reset();
       DeleteFileW(out_path.c_str());
@@ -990,7 +1014,7 @@ struct NvEncExporter::Impl {
     D3D11_TEXTURE2D_DESC sd = {};
     src_nv12->GetDesc(&sd);
 
-    if (!place && !need_scale && (int)sd.Width >= out_w && (int)sd.Height >= out_h) {
+    if (!place && src_w == out_w && src_h == out_h && (int)sd.Width >= out_w && (int)sd.Height >= out_h) {
       D3D11_BOX cbox = {0, 0, 0, (UINT)out_w, (UINT)out_h, 1};
       ctx->CopySubresourceRegion(s.tex.Get(), 0, 0, 0, 0, src_nv12, src_sub, &cbox);
     } else if (use_cs) {
@@ -1079,9 +1103,12 @@ struct NvEncExporter::Impl {
     return SUCCEEDED(writer->WriteSample(audio_stream, sample));
   }
 
+  // Cancelling still flushes and waits for the frames in flight before their buffers are freed; their output is
+  // dropped and the file is not finalized.
   uint64_t finish(bool cancel) {
     bool drain_ok = true;
-    if (enc && !cancel) {
+    discard = cancel;
+    if (enc) {
       NV_ENC_PIC_PARAMS eos = {};
       eos.version = NV_ENC_PIC_PARAMS_VER;
       eos.encodePicFlags = NV_ENC_PIC_FLAG_EOS;

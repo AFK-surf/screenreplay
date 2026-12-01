@@ -98,7 +98,8 @@ HRESULT video_output_type(const Job &job, IMFMediaType **out) {
   CHECK(MFCreateMediaType(&t));
   CHECK(t->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video));
   CHECK(t->SetGUID(MF_MT_SUBTYPE, job.codec == kHevc ? MFVideoFormat_HEVC : job.codec == kAv1 ? MFVideoFormat_AV1 : MFVideoFormat_H264));
-  if (job.quality < 0) CHECK(t->SetUINT32(MF_MT_AVG_BITRATE, (UINT32)job.bitrate));
+  // Microsoft's H.264 encoder needs a bitrate on its output type even when it is run at constant quality.
+  CHECK(t->SetUINT32(MF_MT_AVG_BITRATE, (UINT32)job.bitrate));
   CHECK(t->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive));
   CHECK(MFSetAttributeSize(t.Get(), MF_MT_FRAME_SIZE, job.width, job.height));
   CHECK(MFSetAttributeRatio(t.Get(), MF_MT_FRAME_RATE, job.fps, 1));
@@ -210,8 +211,13 @@ void hold_quality(const Job &job, IMFSinkWriter *writer, DWORD stream) {
   };
   set(CODECAPI_AVEncCommonQualityVsSpeed, 50u);
   if (SUCCEEDED(set(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_Quality)) &&
-      SUCCEEDED(set(CODECAPI_AVEncCommonQuality, (UINT32)kMfQuality[job.codec][tier(job)])))
-    return;
+      SUCCEEDED(set(CODECAPI_AVEncCommonQuality, (UINT32)kMfQuality[job.codec][tier(job)]))) {
+    VARIANT got;
+    VariantInit(&got);
+    if (FAILED(api->GetValue(&CODECAPI_AVEncCommonRateControlMode, &got)) ||
+        (got.vt == VT_UI4 && got.ulVal == (ULONG)eAVEncCommonRateControlMode_Quality))
+      return;
+  }
   set(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_PeakConstrainedVBR);
   set(CODECAPI_AVEncCommonMeanBitRate, (UINT32)job.bitrate);
   set(CODECAPI_AVEncCommonMaxBitRate, (UINT32)job.bitrate);
