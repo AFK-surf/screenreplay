@@ -10,7 +10,7 @@
   } catch (e) {}
 
   var lang = qLang || savedLang || (((navigator.language || "").toLowerCase().indexOf("zh") === 0) ? "zh" : "en");
-  var theme = savedTheme || "dark";
+  var theme = savedTheme || document.documentElement.getAttribute("data-default-theme") || "dark";
   var origTitle = document.title;
 
   function applyTheme(t) {
