@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "codec"
 
 pub struct Win {
   hwnd : Int64
@@ -28,33 +28,33 @@ fn clear_windows() -> Unit {
   snaps_tail.v = ""
   snaps_head.v = ""}
 
-fn num_at(a : Array[mbt_compat::MbtJson], i : Int) -> Double {
+fn num_at(a : Array[codec::Json], i : Int) -> Double {
   if i < 0 || i >= a.length() {
     return 0.0
   }
   match a[i] {
-    mbt_compat::MbtJson::Number(v, _) => v
+    codec::Json::Number(v, _) => v
     _ => 0.0
   }}
 
-fn text_at(a : Array[mbt_compat::MbtJson], i : Int) -> String {
+fn text_at(a : Array[codec::Json], i : Int) -> String {
   if i < 0 || i >= a.length() {
     return ""
   }
   match a[i] {
-    mbt_compat::MbtJson::String(v) => v
+    codec::Json::String(v) => v
     _ => ""
   }}
 
 fn parse_snap(line : String) -> Option[Snap] {
   match parse(line) {
-    Option::Some(mbt_compat::MbtJson::Object(o)) => {
+    Option::Some(codec::Json::Object(o)) => {
       match (o.get("at"), o.get("screen"), o.get("w")) {
-        (Some(mbt_compat::MbtJson::Number(at, _)), Some(mbt_compat::MbtJson::Array(sc)), Some(mbt_compat::MbtJson::Array(ws))) => {
+        (Some(codec::Json::Number(at, _)), Some(codec::Json::Array(sc)), Some(codec::Json::Array(ws))) => {
           let wins : Array[Win] = []
           for item in ws {
             match item {
-              mbt_compat::MbtJson::Array(a) =>
+              codec::Json::Array(a) =>
                 wins.push(Win::{
                   hwnd: num_at(a, 0).to_int64(),
                   owner: num_at(a, 1).to_int64(),

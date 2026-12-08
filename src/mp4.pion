@@ -1,4 +1,5 @@
-import "mbt_compat"
+import "collections"
+import "utf16"
 import "ui"
 
 pub struct Mp4Sample {
@@ -46,7 +47,7 @@ fn be64(b : Bytes, i : Int) -> Int64 {
 fn four(b : Bytes, i : Int) -> String {
   let s = StringBuilder()
   for k in 0..<4 {
-    s.write_char(mbt_compat::int_unsafe_to_char(b[i + k].to_int()))
+    s.write_char((b[i + k].to_int()).unsafe_to_char())
   }
   s.to_string()}
 
@@ -78,7 +79,7 @@ fn mp4_find(b : Bytes, start : Int, end : Int, path : Array[String]) -> Option[(
       if path.length() == 1 {
         return Option::Some((s, e))
       }
-      match mp4_find(b, s, e, mbt_compat::array_slice_clamp(path, 1, path.length())) {
+      match mp4_find(b, s, e, collections::array_slice_clamp(path, 1, path.length())) {
         Option::Some(r) => return Option::Some(r)
         Option::None => ()
       }
@@ -328,7 +329,7 @@ fn mp4_trak(b : Bytes, s : Int, e : Int, movie_scale : Int) -> Option[Mp4Track] 
     }
     Option::None => ()
   }
-  let samples = mbt_compat::arr_makei(count, fn(k) {
+  let samples = collections::arr_makei(count, fn(k) {
     Mp4Sample::{ pts: pts[k] + shift, dts: dts[k] + shift, at: at[k], size: size_of(k), key: key[k] }
   })
   let (shown_w, shown_h) = match sps_shown(codec, config) {
@@ -398,5 +399,5 @@ fn demux_dump() -> Bool {
       )
     }
   }
-  rp_write(cstr(ui::env("REPLAY_DEMUX_OUT")), mbt_compat::utf8_encode(s.to_string())) |> ignore
+  rp_write(cstr(ui::env("REPLAY_DEMUX_OUT")), utf16::encode_utf8(s.to_string())) |> ignore
   true}

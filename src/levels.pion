@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "collections"
 
 // Sidecar format (.levels / .input): 1 byte (0..255) per 100 ms (level_step), with 16-sample (1.6 s) max-mip blocks.
 fn make_mip(b : Bytes) -> Bytes {
@@ -7,7 +7,7 @@ fn make_mip(b : Bytes) -> Bytes {
     return "".to_bytes()
   }
   let m = (n + 15) / 16
-  mbt_compat::bytes_makei(m, fn(blk) {
+  collections::bytes_makei(m, fn(blk) {
     let start = blk * 16
     let end = imin(n, start + 16)
     let mut best = 0
@@ -20,7 +20,7 @@ fn make_mip(b : Bytes) -> Bytes {
     best.to_byte()
   })}
 
-fn seg_sidecar(cache : mbt_compat::OrderedMap[String, (Bytes, Bytes)], s : Seg, ext : String) -> (Bytes, Bytes) {
+fn seg_sidecar(cache : collections::OrderedMap[String, (Bytes, Bytes)], s : Seg, ext : String) -> (Bytes, Bytes) {
   match cache.get(s.path) {
     Option::Some(pair) => pair
     Option::None => {

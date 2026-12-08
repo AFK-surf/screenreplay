@@ -1,4 +1,5 @@
-import "mbt_compat"
+import "codec"
+import "utf16"
 import "motion"
 import "signals"
 import "ui"
@@ -32,7 +33,7 @@ fn volume_control(parent : view::View, stage? : Bool, rate? : () -> Double) -> U
       save_prefs()
     }, stage=stage, tip_words=fn() { if sounds_at(rate()) { words() } else { t("超过 4× 没有声音") } })
     let open = motion::NodeWay::new(0.0)
-    let close_later : mbt_compat::Ref[() -> Unit] = mbt_compat::ref_new(fn() {  })
+    let close_later : signals::Ref[() -> Unit] = signals::ref_new(fn() {  })
     area.reacts(fn() { area.pointer_within() || speaker.pointed() || speaker.focus_shown() || volume_drag.get() }, fn(on) {
       (close_later.v)()
       close_later.v = fn() {  }
@@ -179,23 +180,23 @@ fn real_code() -> String {
 fn real_status() -> (String, Bool) {
   status_rev.get() |> ignore
   match state_json() {
-    Option::Some(mbt_compat::MbtJson::Object(o)) => {
+    Option::Some(codec::Json::Object(o)) => {
       match o.get("at") {
-        Some(mbt_compat::MbtJson::Number(at, _)) if rp_now() - at > 10000.0 => return (t("录制程序没在运行"), false)
+        Some(codec::Json::Number(at, _)) if rp_now() - at > 10000.0 => return (t("录制程序没在运行"), false)
         _ => ()
       }
       match (o.get("statusCode"), o.get("recording")) {
-        (Some(mbt_compat::MbtJson::String(code)), Some(r)) => {
+        (Some(codec::Json::String(code)), Some(r)) => {
           let arg = match o.get("statusArg") {
-            Some(mbt_compat::MbtJson::String(a)) => a
+            Some(codec::Json::String(a)) => a
             _ => ""
           }
-          return (status_words(code, arg), r is mbt_compat::MbtJson::True)
+          return (status_words(code, arg), r is codec::Json::True)
         }
         _ => ()
       }
       match o.get("status") {
-        Some(mbt_compat::MbtJson::String(s)) => (s, o.get("recording") is Some(mbt_compat::MbtJson::True))
+        Some(codec::Json::String(s)) => (s, o.get("recording") is Some(codec::Json::True))
         _ => (t("录制程序没在运行"), false)
       }
     }
@@ -334,13 +335,13 @@ fn recorder_chip(parent : view::View) -> Unit {
 fn recorder_code() -> String {
   status_rev.get() |> ignore
   match state_json() {
-    Option::Some(mbt_compat::MbtJson::Object(o)) => {
+    Option::Some(codec::Json::Object(o)) => {
       match o.get("at") {
-        Some(mbt_compat::MbtJson::Number(at, _)) if rp_now() - at > 10000.0 => return ""
+        Some(codec::Json::Number(at, _)) if rp_now() - at > 10000.0 => return ""
         _ => ()
       }
       match o.get("statusCode") {
-        Some(mbt_compat::MbtJson::String(code)) => code
+        Some(codec::Json::String(code)) => code
         _ => ""
       }
     }
@@ -351,7 +352,7 @@ fn now_starting() -> Bool {
   now() - recorder_asked_at.get() < 12000.0}
 
 fn ask_recorder(what : String) -> Unit {
-  rp_write(cstr(pjoin(root_dir(), "pause.request")), mbt_compat::utf8_encode(what)) |> ignore}
+  rp_write(cstr(pjoin(root_dir(), "pause.request")), utf16::encode_utf8(what)) |> ignore}
 
 fn set_recording(on : Bool) -> Unit {
   load_settings()
@@ -377,7 +378,7 @@ fn start_recorder() -> Unit {
   }}
 fn __mbt_local_dev_pointer_look_1(root : view::View) -> Unit {
     let nums : Array[Int] = []
-    let n : mbt_compat::MbtCell[Int] = mbt_compat::MbtCell::{ v: -1 }
+    let n : signals::Ref[Int] = signals::ref_new(-1)
     let s = read_text(pjoin(root_dir(), "pointer.txt")) + " "
     let mut i = 0
     while i < s.length() {

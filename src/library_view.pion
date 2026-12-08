@@ -1,4 +1,3 @@
-import "mbt_compat"
 import "motion"
 import "signals"
 import "ui"
@@ -327,8 +326,8 @@ fn clip_player_layer(root : view::View) -> Unit {
       let fs = fn() { full_screen.get() }
       let (moved, lately) = s.holds_for(2000.0, later=true)
       let rows_way = motion::NodeWay::new(1.0)
-      let head_ref : mbt_compat::Ref[Option[view::View]] = mbt_compat::ref_new(None)
-      let foot_ref : mbt_compat::Ref[Option[view::View]] = mbt_compat::ref_new(None)
+      let head_ref : signals::Ref[Option[view::View]] = signals::ref_new(None)
+      let foot_ref : signals::Ref[Option[view::View]] = signals::ref_new(None)
       let over_rows = fn() {
         (match head_ref.v {
           Some(v) => v.pointer_within()
@@ -650,8 +649,8 @@ fn clip_progress(parent : view::View, d : Deck, path : String, moved : () -> Uni
       let pic_h = fn() { clamp(clip_card_w / dmax(0.1, clip_aspect.get()), 90.0, 180.0) }
       let card_w = clip_card_w + 8.0
       let card_h = fn() { pic_h() + 4.0 + 26.0 }
-      let shown_at : mbt_compat::Ref[Double] = mbt_compat::ref_new(0.0)
-      let last_key : mbt_compat::Ref[String] = mbt_compat::ref_new("")
+      let shown_at : signals::Ref[Double] = signals::ref_new(0.0)
+      let last_key : signals::Ref[String] = signals::ref_new("")
       hit.box(fn(o) {
         o.over(view::Live::Is(true)).presses(view::Live::Is(false)).lines_up(view::Live::Is(Some(view::Along::Start))).lies_along(view::Live::Is(view::Lies::Start)) |> ignore
         // Hold hover 120 ms on leave to avoid flicker during transient pointer-leave events.

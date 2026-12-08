@@ -1,6 +1,5 @@
 import "lg"
 import "kit"
-import "mbt_compat"
 import "motion"
 import "signals"
 import "view"
@@ -257,7 +256,7 @@ fn told_layer(parent : view::View) -> Unit {
   parent.box(fn(o) {
     o.over(view::Live::Is(true)).presses(view::Live::Is(false)).lines_up(view::Live::Is(Some(view::Along::Middle))).padding(view::Live::Is((0.0, 16.0, 0.0, 0.0))) |> ignore
     let way = motion::NodeWay::new(0.0)
-    let kept = mbt_compat::ref_new("")
+    let kept = signals::ref_new("")
     o.reacts(fn() { told.get().0 != "" }, fn(on) {
       way.go_ms(o, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 120.0 } else { 200.0 })
     })

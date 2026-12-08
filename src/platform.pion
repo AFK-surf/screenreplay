@@ -1,4 +1,3 @@
-import "mbt_compat"
 
 fn is_mac() -> Bool {
   rp_is_mac() != 0}

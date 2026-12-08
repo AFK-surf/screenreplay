@@ -1,5 +1,5 @@
+import "dmath"
 import "hostapi"
-import "mbt_compat"
 import "signals"
 import "ui"
 import "view"
@@ -147,7 +147,7 @@ fn note_breath(v : view::View) -> Double {
     return 0.8
   }
   let k = v.cycle_resident(1400.0)
-  0.775 + 0.225 * mbt_compat::math_cos(k * 2.0 * 3.141592653589793)}
+  0.775 + 0.225 * dmath::cos(k * 2.0 * 3.141592653589793)}
 
 #derive(Eq)
 struct NoteAsk {
@@ -206,14 +206,14 @@ fn note_popup_window(wid : Int, root : view::View) -> Unit {
     }
     ui::window_close_here(wid)
   }
-  let leave_gen : mbt_compat::Ref[Int] = mbt_compat::ref_new(0)
+  let leave_gen : signals::Ref[Int] = signals::ref_new(0)
   let schedule_leave = fn(ms : Double) -> Unit {
     leave_gen.v += 1
     let mine = leave_gen.v
     let check = fn() -> Unit { __mbt_local_note_popup_window_check_6(leave_gen, mine, gone, root, wid) }
     again(root, ms, check)
   }
-  let shown_at : mbt_compat::Ref[Double] = mbt_compat::ref_new(rp_now())
+  let shown_at : signals::Ref[Double] = signals::ref_new(rp_now())
   let apply_ask = fn(a : NoteAsk) {
     rp_style_note_win(wid, note_w, note_ask_height(a)) |> ignore
     shown_at.v = rp_now()
@@ -296,7 +296,7 @@ fn note_window(root : view::View) -> Unit {
     }
   }
   let ask : signals::Signal[NoteAsk] = signals::signal_ref(first)
-  let leave_gen : mbt_compat::Ref[Int] = mbt_compat::ref_new(0)
+  let leave_gen : signals::Ref[Int] = signals::ref_new(0)
   let schedule_leave = fn(ms : Double) -> Unit {
     leave_gen.v += 1
     let mine = leave_gen.v
@@ -309,7 +309,7 @@ fn note_window(root : view::View) -> Unit {
     }
   })
   let height = fn(a : NoteAsk) -> Double { if a.mode == "saved" && a.path != "" { note_clip_h } else { note_line_h } }
-  let shown_at : mbt_compat::Ref[Double] = mbt_compat::ref_new(-1.0)
+  let shown_at : signals::Ref[Double] = signals::ref_new(-1.0)
   let show = fn(a : NoteAsk) -> Unit {
     rp_note_window(note_w, height(a), 1) |> ignore
     again(root, 60.0, fn() { rp_note_reveal() })
@@ -348,7 +348,7 @@ fn note_window(root : view::View) -> Unit {
     }, at_once=true)
   })
   |> ignore}
-fn __mbt_local_note_popup_window_check_6(leave_gen : mbt_compat::Ref[Int], mine : Int, gone : () -> Unit, root : view::View, wid : Int) -> Unit {
+fn __mbt_local_note_popup_window_check_6(leave_gen : signals::Ref[Int], mine : Int, gone : () -> Unit, root : view::View, wid : Int) -> Unit {
       if leave_gen.v != mine || inproc_note_wid.v != wid {
         return
       }
@@ -359,7 +359,7 @@ fn __mbt_local_note_popup_window_check_6(leave_gen : mbt_compat::Ref[Int], mine 
       }
     }
 
-fn __mbt_local_note_popup_window_look_7(gone : () -> Unit, root : view::View, shown_at : mbt_compat::Ref[Double], wid : Int) -> Unit {
+fn __mbt_local_note_popup_window_look_7(gone : () -> Unit, root : view::View, shown_at : signals::Ref[Double], wid : Int) -> Unit {
     if inproc_note_wid.v != wid {
       return
     }
@@ -376,7 +376,7 @@ fn __mbt_local_note_popup_window_look_7(gone : () -> Unit, root : view::View, sh
     }
   }
 
-fn __mbt_local_note_window_check_8(gone : () -> Unit, leave_gen : mbt_compat::Ref[Int], mine : Int, root : view::View) -> Unit {
+fn __mbt_local_note_window_check_8(gone : () -> Unit, leave_gen : signals::Ref[Int], mine : Int, root : view::View) -> Unit {
       if leave_gen.v != mine {
         return
       }
@@ -387,7 +387,7 @@ fn __mbt_local_note_window_check_8(gone : () -> Unit, leave_gen : mbt_compat::Re
       }
     }
 
-fn __mbt_local_note_window_look_9(ask : signals::Signal[NoteAsk], gone : () -> Unit, show : (NoteAsk) -> Unit, height : (NoteAsk) -> Double, root : view::View, schedule_leave : (Double) -> Unit, shown_at : mbt_compat::Ref[Double]) -> Unit {
+fn __mbt_local_note_window_look_9(ask : signals::Signal[NoteAsk], gone : () -> Unit, show : (NoteAsk) -> Unit, height : (NoteAsk) -> Double, root : view::View, schedule_leave : (Double) -> Unit, shown_at : signals::Ref[Double]) -> Unit {
     let was = ask.untracked()
     match note_file_ask() {
       Option::Some(a) if a.mode != "" && (a.id > was.id || (a.id == was.id && was.mode != "")) => {

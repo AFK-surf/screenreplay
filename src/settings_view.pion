@@ -1,4 +1,3 @@
-import "mbt_compat"
 import "motion"
 import "signals"
 import "ui"

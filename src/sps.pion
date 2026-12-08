@@ -1,4 +1,3 @@
-import "mbt_compat"
 
 // RBSP bit reader with 00 00 03 emulation-prevention bytes stripped.
 pub struct Bits {

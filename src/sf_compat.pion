@@ -1,9 +1,10 @@
+import "dmath"
+import "signals"
 import "hostapi"
 import "lg"
-import "mbt_compat"
 import "ui"
 
-let sf_shortcut_keys_of : mbt_compat::Ref[(String) -> String] = mbt_compat::ref_new(fn(_ : String) -> String { "" })
+let sf_shortcut_keys_of : signals::Ref[(String) -> String] = signals::ref_new(fn(_ : String) -> String { "" })
 
 fn sf_set_shortcuts(keys : (String) -> String) -> Unit {
   sf_shortcut_keys_of.v = keys
@@ -186,7 +187,7 @@ fn bytes_slice(b : Bytes, start : Int, end : Int) -> Bytes {
 }
 
 fn parse_double_or(s : String, fallback : Double) -> Double {
-  match mbt_compat::str_try_parse_double(s) {
+  match dmath::parse_double_result(s) {
     Ok(v) => v
     Err(_) => fallback
   }

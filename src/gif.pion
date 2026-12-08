@@ -1,4 +1,3 @@
-import "mbt_compat"
 import "ui"
 
 fn is_gif_path(path : String) -> Bool {

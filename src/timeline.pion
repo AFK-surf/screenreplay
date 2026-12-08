@@ -1,4 +1,5 @@
-import "mbt_compat"
+import "codec"
+import "utf16"
 import "signals"
 import "view"
 
@@ -241,7 +242,7 @@ fn next_mark(dir : Int) -> Option[Double] {
 
 fn add_marker(at : Double) -> Unit {
   let abs = (t0() + at).round()
-  if rp_append(cstr(pjoin(root_dir(), "markers.jsonl")), mbt_compat::utf8_encode("{\"at\":\{abs.to_int64()}}\n")) == 1 {
+  if rp_append(cstr(pjoin(root_dir(), "markers.jsonl")), utf16::encode_utf8("{\"at\":\{abs.to_int64()}}\n")) == 1 {
     marks.push(abs)
     arr_sort_double(marks)
     just_marked.v = abs
@@ -273,16 +274,16 @@ fn remove_marker(abs : Double) -> Unit {
   let kept : Array[String] = []
   for line in read_text(path).split("\n") {
     match parse(line) {
-      Option::Some(mbt_compat::MbtJson::Object(o)) => {
+      Option::Some(codec::Json::Object(o)) => {
         match o.get("at") {
-          Some(mbt_compat::MbtJson::Number(at, _)) if (at - abs).abs() < 1.0 => ()
+          Some(codec::Json::Number(at, _)) if (at - abs).abs() < 1.0 => ()
           _ => if line.trim() != "" { kept.push(line) }
         }
       }
       _ => if line.trim() != "" { kept.push(line) }
     }
   }
-  rp_write(cstr(path), mbt_compat::utf8_encode(kept.join("\n") + (if kept.is_empty() { "" } else { "\n" }))) |> ignore
+  rp_write(cstr(path), utf16::encode_utf8(kept.join("\n") + (if kept.is_empty() { "" } else { "\n" }))) |> ignore
   match arr_search_double(marks, abs) {
     Option::Some(i) => arr_remove(marks, i) |> ignore
     Option::None => ()
