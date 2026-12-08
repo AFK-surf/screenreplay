@@ -394,7 +394,7 @@ fn apps_layer(root : view::View) -> Unit {
       |> ignore
       m.box(fn(panel) {
         let open = motion::NodeWay::new(0.0)
-        open.go_ms(panel, 1.0, if motion_off() { 1.0 } else { 120.0 })
+        open.go_ms(panel, 1.0, if motion_off_now() { 1.0 } else { 120.0 })
         panel
         .alpha(view::Live::By(fn() { open.shown(panel) }))
         .scale(view::Live::By(fn() { if motion_off() { 1.0 } else { 0.96 + 0.04 * open.shown(panel) } }), about=view::Pivot::At(1.0, 1.0))

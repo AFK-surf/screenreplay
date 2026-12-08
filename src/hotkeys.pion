@@ -206,7 +206,7 @@ fn shortcuts_page(p : view::View) -> Unit {
   setting_group(p, fn() { t("回放窗口内") }, fn(g) {
     g.each(fn() { shortcut_rows() }, fn(r : (String, Array[String])) -> String { r.0 }, fn(row, r) {
       let (label, keys) = r.untracked()
-      if label != shortcut_rows()[0].0 {
+      if label != signals::untracked(fn() { shortcut_rows()[0].0 }) {
         rule(row, hair)
       }
       row.box(fn(b) {

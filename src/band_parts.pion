@@ -269,7 +269,7 @@ fn marks_layer(band : view::View, w : () -> Double) -> Unit {
       let abs = m.untracked()
       row.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
       pressable(row, fn() { wall(abs) }, fn() { seek_to(abs - t0()) }, fn(b) {
-        let grow : Option[motion::NodeWay] = if abs == just_marked.v && !motion_off() {
+        let grow : Option[motion::NodeWay] = if abs == just_marked.v && !motion_off_now() {
           just_marked.v = -1.0
           let way = motion::NodeWay::new(0.3)
           way.go_ms(b, 1.0, 220.0)
@@ -381,7 +381,7 @@ fn clip_layer(band : view::View, w : () -> Double) -> Unit {
     o.over(view::Live::Is(true)).presses(view::Live::Is(false)) |> ignore
     o.show(fn() { clipping.get() }, fn(c) {
       let come = motion::NodeWay::new(0.0)
-      come.go_ms(c, 1.0, if motion_off() { 1.0 } else { 160.0 })
+      come.go_ms(c, 1.0, if motion_off_now() { 1.0 } else { 160.0 })
       c.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))).alpha(view::Live::By(fn() { come.shown(c) })) |> ignore
       let ax = fn() { x_drawn_of(c, clip_a.get(), w()) }
       let bx = fn() { x_drawn_of(c, clip_b.get(), w()) }
