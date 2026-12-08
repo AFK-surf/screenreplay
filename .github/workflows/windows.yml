@@ -32,9 +32,9 @@ on:
 permissions:
   contents: read
 env:
-  INVAR_SHA: 700adbe3a940149a309851c87893660ae90ba89d
-  PION_PACKAGES_SHA: bae0c3bed1e8078b9cc7f104e1ad1b49bf3c0091
-  PION_SHA: 56d114a36012e822fbda8938ddcf998f3eca5211
+  INVAR_SHA: 097d2b4a398ae1f461b9740c1906f045863aee35
+  PION_PACKAGES_SHA: 16b604ef1d8017081f3fe6d4529adf5cb242f194
+  PION_SHA: 47991b90fcee067447c6a115c15d9e007bdbd326
 jobs:
   package:
     runs-on: windows-2022
@@ -174,7 +174,7 @@ jobs:
                 PION_RT_LIB="$(cygpath -w "$TMP_DIR/libpionrt_cli.a")" \
                 PION_TARGET=amd64_win PION_CACHE_DIR="$(cygpath -w "$TMP_DIR/cas_s1")" \
                 "$TMP_DIR/pionc0.exe" build --release --emit-obj "$(cygpath -w "$TMP_DIR/pionc1.o")" \
-                compiler/src/core compiler/src/cli/main.pion
+                compiler/src/core compiler/src/cli
               gcc "$TMP_DIR/pionc1.o" "$TMP_DIR/libpionrt_cli.a" -lm -lws2_32 -Wl,--stack,16777216 -o "$OUT_DIR/pionc_release.exe"
               "$OUT_DIR/pionc_release.exe" --version
             ) &

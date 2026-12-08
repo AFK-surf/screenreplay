@@ -4,6 +4,8 @@ version = "0.1.31"
 license = "GPL-3.0-only"
 
 [dependencies]
+codec = { path = "../invar/packages/codec" }
+collections = { path = "../invar/packages/collections" }
 dmath = { path = "../invar/packages/dmath" }
 headless = { path = "../invar/packages/headless" }
 host = { path = "../invar/packages/host" }
@@ -11,13 +13,13 @@ hostapi = { path = "../invar/packages/hostapi" }
 icons = { path = "../invar/packages/icons" }
 kit = { path = "../invar/packages/kit" }
 lg = { path = "../invar/packages/lg" }
-mbt_compat = { path = "../invar/packages/mbt_compat" }
 motion = { path = "../invar/packages/motion" }
 paint = { path = "../invar/packages/paint" }
 pixels = { path = "../invar/packages/pixels" }
 signals = { path = "../invar/packages/signals" }
 text = { path = "../invar/packages/text" }
 ui = { path = "../invar/packages/ui" }
+utf16 = { path = "../invar/packages/utf16" }
 view = { path = "../invar/packages/view" }
 json = { path = "../pion-packages/packages/json" }
 

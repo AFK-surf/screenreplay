@@ -1,4 +1,6 @@
-import "mbt_compat"
+import "codec"
+import "dmath"
+import "utf16"
 
 pub struct Settings {
   mut enabled : Bool
@@ -104,13 +106,13 @@ fn load_settings() -> Unit {
       settings.hotkey_mark = spec("hotkeyMark", "mark")
       settings.hotkey_save = spec("hotkeySave", "save")
       match o.get("consent") {
-        Option::Some(mbt_compat::MbtJson::Object(c)) => {
+        Option::Some(codec::Json::Object(c)) => {
           settings.consent_version = match c.get("version") {
-            Some(mbt_compat::MbtJson::Number(v, _)) => v.to_int()
+            Some(codec::Json::Number(v, _)) => v.to_int()
             _ => 0
           }
           settings.consent_at = match c.get("at") {
-            Some(mbt_compat::MbtJson::Number(at, _)) => at
+            Some(codec::Json::Number(at, _)) => at
             _ => 0.0
           }
         }
@@ -146,7 +148,7 @@ fn save_settings() -> Unit {
       ""
     }) +
     "}"
-  rp_write(cstr(settings_path()), mbt_compat::utf8_encode(text)) |> ignore}
+  rp_write(cstr(settings_path()), utf16::encode_utf8(text)) |> ignore}
 
 fn index_of(xs : Array[Int], v : Int, fallback : Int) -> Int {
   for i, x in xs {
@@ -194,7 +196,7 @@ fn fps_of(v : Double) -> Int {
     30
   }}
 
-fn state_json() -> Option[mbt_compat::MbtJson] {
+fn state_json() -> Option[codec::Json] {
   let rev = status_rev.untracked()
   let (at, j) = state_read.v
   if at == rev {
@@ -293,8 +295,8 @@ fn planned_bitrate(screen_w : Double, screen_h : Double) -> Double {
   let c = if settings.codec == "h264" { 1.5 } else { 1.0 }
   let fps = fps_of(settings.fps.to_double()).to_double()
   let rate = 3000000.0 *
-    mbt_compat::math_pow(megapixels, 0.8) *
-    mbt_compat::math_pow(fps / 30.0, 0.6) *
+    dmath::pow(megapixels, 0.8) *
+    dmath::pow(fps / 30.0, 0.6) *
     q *
     c
   dmin(150000000.0, dmax(1000000.0, rate))}

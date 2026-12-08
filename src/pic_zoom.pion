@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "dmath"
 import "ui"
 import "view"
 
@@ -37,7 +37,7 @@ fn pic_wheel(e : view::Wheel) -> Bool {
     clipping.untracked() {
     return false
   }
-  pic_zoom_about(mbt_compat::math_exp(-e.dy * 0.002), e.x, e.y, e.w, e.h)
+  pic_zoom_about(dmath::exp(-e.dy * 0.002), e.x, e.y, e.w, e.h)
   true}
 
 struct PicDrag {

@@ -123,6 +123,9 @@ fn clamp(v : Double, lo : Double, hi : Double) -> Double {
 fn motion_off() -> Bool {
   still_motion.get() || ui::reduced_motion()}
 
+fn motion_off_now() -> Bool {
+  signals::untracked(motion_off)}
+
 fn mix(a : Int64, b : Int64, t : Double) -> Int64 {
   if t <= 0.0 {
     return a

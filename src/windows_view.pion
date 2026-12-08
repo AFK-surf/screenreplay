@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "collections"
 import "motion"
 import "pixels"
 import "signals"
@@ -386,7 +386,7 @@ fn window_bar(parent : view::View) -> Unit {
   }, at_once=true)}
 
 fn region_chip(parent : view::View) -> Unit {
-  let key : mbt_compat::Ref[Option[view::View]] = mbt_compat::ref_new(None)
+  let key : signals::Ref[Option[view::View]] = signals::ref_new(None)
   parent.box(fn(chip) {
     chip.row(view::Live::Is(true)).height(view::Live::Is(Some(28.0))).padding(view::Live::Is((0.0, 0.0, 6.0, 0.0))).gap(view::Live::Is(2.0)).radius(view::Live::Is(6.0)).ground(view::Live::By(c_s2)).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
     let body = pressable(chip, fn() { t("自定义区域") }, fn() {
@@ -394,7 +394,7 @@ fn region_chip(parent : view::View) -> Unit {
       let now = region_ratio.untracked()
       // Preserve selection state across opening/picking from the aspect-ratio menu.
       let was = region_selected.untracked()
-      open_menu_under(b, mbt_compat::arr_makei(region_ratios.length(), fn(i) {
+      open_menu_under(b, collections::arr_makei(region_ratios.length(), fn(i) {
           Some(MenuEntry::{
             label: if i == 0 { t(region_ratios[i].0) } else { region_ratios[i].0 },
             key: if i == now { "✓" } else { "" },

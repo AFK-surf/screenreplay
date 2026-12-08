@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "utf16"
 import "ui"
 import "hostapi"
 
@@ -15,7 +15,7 @@ fn clips_dir() -> String {
 
 fn load_clips() -> Unit {
   clip_files.clear()
-  let names = mbt_compat::utf8_decode_lossy(rp_list_clips(cstr(clips_dir())))
+  let names = utf16::decode_utf8_lossy(rp_list_clips(cstr(clips_dir())))
   for name in names.split("\n") {
     // Clean up orphaned partial exports when no export is running.
     if name.ends_with(".partial.mp4") || name.ends_with(".partial.gif") {

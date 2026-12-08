@@ -1,5 +1,8 @@
+import "codec"
+import "collections"
+import "dmath"
+import "utf16"
 import "headless"
-import "mbt_compat"
 import "motion"
 import "signals"
 import "ui"
@@ -46,7 +49,7 @@ fn gif_scale(w : Double) -> Double {
 fn set_export_busy(on : Bool) -> Unit {
   let path = cstr(pjoin(root_dir(), "export.busy"))
   if on {
-    rp_write(path, mbt_compat::utf8_encode("1")) |> ignore
+    rp_write(path, utf16::encode_utf8("1")) |> ignore
   } else {
     rp_delete(path)
   }}
@@ -98,8 +101,8 @@ fn clip_codecs() -> Array[String] {
 fn h264_estimate(w : Double, h : Double, fps : Int) -> Double {
   let megapixels = dmax(2.0, w) * dmax(2.0, h) / 1000000.0
   let rate = 3000000.0 *
-    mbt_compat::math_pow(megapixels, 0.8) *
-    mbt_compat::math_pow(imax(1, fps).to_double() / 30.0, 0.6) *
+    dmath::pow(megapixels, 0.8) *
+    dmath::pow(imax(1, fps).to_double() / 30.0, 0.6) *
     1.5
   dmin(150000000.0, dmax(1000000.0, rate))}
 
@@ -238,9 +241,9 @@ fn crop_thumb_key() -> Option[String] {
   let parts = first.split("\t")
   guard parts.length() == 5 else { return Option::None }
   let num = fn(i : Int) {
-    let j : Option[mbt_compat::MbtJson] = match mbt_compat::mbt_json_parse(parts[i]) { Ok(__mbt_ok_20) => Some(__mbt_ok_20), Err(_) => Option::None }
+    let j : Option[codec::Json] = match codec::parse_json(parts[i]) { Ok(__mbt_ok_20) => Some(__mbt_ok_20), Err(_) => Option::None }
     match j {
-      Option::Some(mbt_compat::MbtJson::Number(n, _)) => n.round().to_int()
+      Option::Some(codec::Json::Number(n, _)) => n.round().to_int()
       _ => 0
     }
   }
@@ -646,7 +649,7 @@ fn label_at(labels : () -> Array[String], i : Int) -> String {
 
 fn segmented_track(parent : view::View, labels : () -> Array[String], chosen : () -> Int, choose : (Int) -> Unit, col : () -> Double) -> Unit {
   parent.box(fn(track) {
-    track.row(view::Live::Is(true)).pad(view::Live::Is(2.0)).radius(view::Live::Is(7.0)).ground(view::Live::By(fn() { tone(c_bg(), c_s2()) })) |> ignore
+    track.row(view::Live::Is(true)).pad(view::Live::Is(2.0)).radius(view::Live::Is(14.0)).ground(view::Live::By(fn() { tone(c_bg(), c_s2()) })) |> ignore
     let slide = motion::NodeWay::new(signals::untracked(chosen).to_double())
     track.reacts(chosen, fn(i) {
       slide.go_ms(track, i.to_double(), if motion_off() { 1.0 } else { 180.0 })
@@ -656,7 +659,7 @@ fn segmented_track(parent : view::View, labels : () -> Array[String], chosen : (
       o.box(fn(g) {
         g
         .height(view::Live::Is(Some(24.0)))
-        .radius(view::Live::Is(5.0))
+        .radius(view::Live::Is(12.0))
         .ground(view::Live::By(fn() { tone(c_s4(), 0xFFFFFFFFL) }))
         .shadow(view::Live::By(fn() { if is_dark() { (0.0, 0.0, 0L) } else { (2.0, 1.0, 0x1112142EL) } }))
         .width(view::Live::By(fn() { Some(col()) }))
@@ -666,13 +669,13 @@ fn segmented_track(parent : view::View, labels : () -> Array[String], chosen : (
       |> ignore
     })
     |> ignore
-    track.each(fn() { mbt_compat::arr_makei(labels().length(), fn(i) { i }) }, fn(i : Int) -> Int { i }, fn(cell, i) {
+    track.each(fn() { collections::arr_makei(labels().length(), fn(i) { i }) }, fn(i : Int) -> Int { i }, fn(cell, i) {
       let i = i.untracked()
       pressable(cell, fn() { label_at(labels, i) }, fn() { choose(i) }, fn(b) {
         b
         .height(view::Live::Is(Some(24.0)))
         .width(view::Live::By(fn() { Some(col()) }))
-        .radius(view::Live::Is(5.0))
+        .radius(view::Live::Is(12.0))
         .lines_up(view::Live::Is(Some(view::Along::Middle)))
         .lies_along(view::Live::Is(view::Lies::Middle))
         .cursor(view::Live::Is(Some(view::Cursor::Arrow)))
@@ -1116,7 +1119,7 @@ fn saved_note(parent : view::View) -> Unit {
     o.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::End))).lies_along(view::Live::Is(view::Lies::Start)).padding(view::Live::Is((16.0, 16.0, 16.0, 16.0))).takes(fn(_, _, _) { [] }) |> ignore
     let way = motion::NodeWay::new(0.0)
     // Retain last text/path while the card fades out.
-    let kept : mbt_compat::Ref[(String, String)] = mbt_compat::ref_new(("", ""))
+    let kept : signals::Ref[(String, String)] = signals::ref_new(("", ""))
     let now_said = fn() {
       if saved.get() != "" {
         kept.v = (saved.get(), saved_path.get())

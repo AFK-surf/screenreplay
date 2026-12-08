@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "collections"
 import "motion"
 import "pixels"
 import "signals"
@@ -178,7 +178,7 @@ fn apps_key(parent : view::View) -> Unit {
         ic.row(view::Live::Is(true)).gap(view::Live::Is(3.0)).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
         ic.each(fn() {
           let f = app_filter.get()
-          if f.length() <= 2 { f } else { mbt_compat::array_slice_clamp(f, 0, 3) }
+          if f.length() <= 2 { f } else { collections::array_slice_clamp(f, 0, 3) }
         }, fn(n : String) -> String { n }, fn(slot, n) {
           let name = signals::untracked(fn() { n.get() })
           let process = signals::untracked(fn() {
@@ -394,7 +394,7 @@ fn apps_layer(root : view::View) -> Unit {
       |> ignore
       m.box(fn(panel) {
         let open = motion::NodeWay::new(0.0)
-        open.go_ms(panel, 1.0, if motion_off() { 1.0 } else { 120.0 })
+        open.go_ms(panel, 1.0, if motion_off_now() { 1.0 } else { 120.0 })
         panel
         .alpha(view::Live::By(fn() { open.shown(panel) }))
         .scale(view::Live::By(fn() { if motion_off() { 1.0 } else { 0.96 + 0.04 * open.shown(panel) } }), about=view::Pivot::At(1.0, 1.0))

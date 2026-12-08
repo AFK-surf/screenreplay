@@ -327,7 +327,7 @@ test "app badge letter takes a whole first character" {
 test "tip uses upstream kit::tip_node with 400ms delay, Esc priority, and menu dismiss" {
   test_reset_fixture()
   sf_set_shortcuts(shortcut_words)
-  let root_esc = mbt_compat::ref_new(false)
+  let root_esc = signals::ref_new(false)
   let t = ui::Tester::tree(fn(root : view::View) {
     the_root.v = Some(root)
     ui::set_tree_theme(sf_ui_theme_main)

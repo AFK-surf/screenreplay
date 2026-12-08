@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "collections"
 import "signals"
 import "ui"
 import "view"
@@ -1006,7 +1006,7 @@ fn Deck::sound_put(self : Deck, pcm : Bytes, pad? : Bool) -> Unit {
 
 fn Deck::sound_send(self : Deck) -> Unit {
   let s = self.sound
-  self.stream().audio(mbt_compat::bytes_makei(3840, fn(i) { s.packet[i] }))
+  self.stream().audio(collections::bytes_makei(3840, fn(i) { s.packet[i] }))
   s.fill = 0
   s.sent = s.sent + 960.0}
 

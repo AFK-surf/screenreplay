@@ -28,9 +28,9 @@ on:
 permissions:
   contents: read
 env:
-  INVAR_SHA: 700adbe3a940149a309851c87893660ae90ba89d
-  PION_PACKAGES_SHA: bae0c3bed1e8078b9cc7f104e1ad1b49bf3c0091
-  PION_SHA: 56d114a36012e822fbda8938ddcf998f3eca5211
+  INVAR_SHA: 097d2b4a398ae1f461b9740c1906f045863aee35
+  PION_PACKAGES_SHA: 16b604ef1d8017081f3fe6d4529adf5cb242f194
+  PION_SHA: 47991b90fcee067447c6a115c15d9e007bdbd326
 jobs:
   package:
     runs-on: macos-15
@@ -101,26 +101,20 @@ jobs:
           PION_RT_CLI_LIB="$OUT_DIR/libpionrt_cli.a"
           sh pion/scripts/build-qbe.sh "$PION_QBE" &
           PID_QBE=$!
-          cc -std=c11 -O2 -fno-asynchronous-unwind-tables -Wall -Wextra -Werror \
-            -c pion/runtime/pion_rt.c -o "$OUT_DIR/pion_rt.o" &
+          sh pion/scripts/build-runtime.sh --out-dir "$OUT_DIR" --cli &
           PID_RT=$!
-          cc -std=c11 -O2 -fno-asynchronous-unwind-tables -Wall -Wextra -Werror \
-            -c pion/runtime/pion_cli.c -o "$OUT_DIR/pion_cli.o" &
-          PID_CLI=$!
           gzip -dc pion/bootstrap/pionc-seed.ssa.gz > "$TMP_DIR/pionc-seed.ssa" &
           PID_GZ=$!
           FAIL=0
-          for pid in "$PID_QBE" "$PID_RT" "$PID_CLI" "$PID_GZ"; do
+          for pid in "$PID_QBE" "$PID_RT" "$PID_GZ"; do
             wait "$pid" || FAIL=1
           done
           [ "$FAIL" -eq 0 ] || exit 1
-          ar rcs "$PION_RT_LIB" "$OUT_DIR/pion_rt.o"
-          ar rcs "$PION_RT_CLI_LIB" "$OUT_DIR/pion_rt.o" "$OUT_DIR/pion_cli.o"
-          "$PION_QBE" -t arm64_apple -o "$TMP_DIR/pionc0.s" "$TMP_DIR/pionc-seed.ssa"
-          cc "$TMP_DIR/pionc0.s" "$PION_RT_CLI_LIB" -lm -lpthread -o "$OUT_DIR/pionc0"
+          "$PION_QBE" -t arm64_apple --obj -o "$TMP_DIR/pionc0.o" "$TMP_DIR/pionc-seed.ssa"
+          cc "$TMP_DIR/pionc0.o" "$PION_RT_CLI_LIB" -lm -lpthread -o "$OUT_DIR/pionc0"
           mkdir -p "$TMP_DIR/cas_s1"
           PION_RT_LIB="$PION_RT_CLI_LIB" PION_CACHE_DIR="$TMP_DIR/cas_s1" \
-            "$OUT_DIR/pionc0" build -o "$OUT_DIR/pionc2" "$COMPILER_DIR/src/core" "$COMPILER_DIR/src/cli/main.pion"
+            "$OUT_DIR/pionc0" build -o "$OUT_DIR/pionc2" "$COMPILER_DIR/src/core" "$COMPILER_DIR/src/cli"
 
       - name: Save pion toolchain cache
         if: steps.pion-cache.outputs.cache-hit != 'true'

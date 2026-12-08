@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "collections"
 import "ui"
 
 fn seg_image_kept(path : String, key : String) -> Unit {
@@ -63,7 +63,7 @@ fn Newest::keep(self : Newest, key : String) -> Unit {
     for i in 0..<drop {
       ui::forget_image(self.keys[i])
     }
-    let rest = mbt_compat::array_slice_clamp(self.keys, drop, self.keys.length())
+    let rest = collections::array_slice_clamp(self.keys, drop, self.keys.length())
     self.keys.clear()
     arr_append(self.keys, rest)
   }
@@ -105,7 +105,7 @@ fn clip_thumbs_forget_all() -> Unit {
 }
 
 fn clips_gone_forget(dir : String, names : Array[String]) -> Unit {
-  let here : mbt_compat::OrderedMap[String, Bool] = mbt_compat::ordered_map_new()
+  let here : collections::OrderedMap[String, Bool] = collections::ordered_map_new()
   for n in names {
     here.set(pjoin(dir, n), true)
   }

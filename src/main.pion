@@ -1,6 +1,5 @@
 import "hostapi"
 import "host"
-import "mbt_compat"
 import "signals"
 import "ui"
 import "view"
@@ -114,8 +113,8 @@ fn title_bar(parent : view::View) -> Unit {
     }
     // Measure both sides post-layout and lock min_width so center stays centered without overlap.
     let side_need : signals::Signal[Double] = signals::signal_by(0.0, same=fn(a, b) { a == b })
-    let left_box : mbt_compat::Ref[Option[view::View]] = mbt_compat::ref_new(None)
-    let right_box : mbt_compat::Ref[Option[view::View]] = mbt_compat::ref_new(None)
+    let left_box : signals::Ref[Option[view::View]] = signals::ref_new(None)
+    let right_box : signals::Ref[Option[view::View]] = signals::ref_new(None)
     let measure = fn() -> Unit { __mbt_local_title_bar_measure_5(bar, left_box, right_box, side_need) }
     bar.reacts(
       fn() {
@@ -510,7 +509,7 @@ fn speed_key(parent : view::View, now? : () -> Double, set? : (Double) -> Unit, 
 
   let strong = fn() { exports && clipping.get() && now() != 1.0 }
   let label = fn() { if strong() { tf("导出 {0}", [speed_text(now())]) } else { speed_text(now()) } }
-  let key : mbt_compat::Ref[Option[view::View]] = mbt_compat::ref_new(None)
+  let key : signals::Ref[Option[view::View]] = signals::ref_new(None)
   let k = pressable(parent, label, fn() {
     guard key.v is Some(b) else { return }
     let chosen = signals::untracked(now)
@@ -566,7 +565,7 @@ fn speed_key(parent : view::View, now? : () -> Double, set? : (Double) -> Unit, 
 
 fn zoom_key(parent : view::View) -> Unit {
   let zoom_tip = fn() { t(if is_mac() { "时间线缩放 · ⌘+滚轮" } else { "时间线缩放 · Ctrl+滚轮" }) }
-  let key : mbt_compat::Ref[Option[view::View]] = mbt_compat::ref_new(None)
+  let key : signals::Ref[Option[view::View]] = signals::ref_new(None)
   let k = pressable(parent, zoom_tip, fn() {
     guard key.v is Some(b) else { return }
     let total = view_total()
@@ -960,7 +959,7 @@ fn main() -> Unit {
   hostapi::window_setup(1000.0, 720.0, 1440.0, 900.0, inset=true)
   ui::run("ScreenReplay", make_window, theme=sf_ui_theme_main)
 }
-fn __mbt_local_title_bar_measure_5(bar : view::View, left_box : mbt_compat::Ref[Option[view::View]], right_box : mbt_compat::Ref[Option[view::View]], side_need : signals::Signal[Double]) -> Unit {
+fn __mbt_local_title_bar_measure_5(bar : view::View, left_box : signals::Ref[Option[view::View]], right_box : signals::Ref[Option[view::View]], side_need : signals::Signal[Double]) -> Unit {
       match (left_box.v, right_box.v) {
         (Some(l), Some(r)) => {
           let w = dmax(l.laid_size().0, r.laid_size().0).ceil()

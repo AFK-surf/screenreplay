@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "dmath"
 import "motion"
 import "pixels"
 import "signals"
@@ -125,12 +125,12 @@ fn piece_labels(parent : view::View, w : () -> Double) -> Unit {
   parent.box(fn(o) {
     o.over(view::Live::Is(true)).presses(view::Live::Is(false)) |> ignore
     // Quantize visible range and 1.5x zoom buckets so overview drag/resize does not rebuild label nodes every frame.
-    let reach_held : mbt_compat::Ref[Option[(Double, Double, Double)]] = mbt_compat::ref_new(None)
+    let reach_held : signals::Ref[Option[(Double, Double, Double)]] = signals::ref_new(None)
     let reach = signals::computed_by(fn(_) {
       let (from, len) = shown(o)
       let width = dmax(1.0, w())
       if view_resizing.get() {
-        let q_len = min_view * mbt_compat::math_pow(1.5, (mbt_compat::math_ln(dmax(1.0, len / min_view)) / mbt_compat::math_ln(1.5)).floor())
+        let q_len = min_view * dmath::pow(1.5, (dmath::ln(dmax(1.0, len / min_view)) / dmath::ln(1.5)).floor())
         let at = (from / q_len).floor() * q_len
         let min_dur = 30.0 / width * q_len
         let r = (at - q_len, at + 3.0 * q_len, min_dur)
@@ -269,7 +269,7 @@ fn marks_layer(band : view::View, w : () -> Double) -> Unit {
       let abs = m.untracked()
       row.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
       pressable(row, fn() { wall(abs) }, fn() { seek_to(abs - t0()) }, fn(b) {
-        let grow : Option[motion::NodeWay] = if abs == just_marked.v && !motion_off() {
+        let grow : Option[motion::NodeWay] = if abs == just_marked.v && !motion_off_now() {
           just_marked.v = -1.0
           let way = motion::NodeWay::new(0.3)
           way.go_ms(b, 1.0, 220.0)
@@ -381,7 +381,7 @@ fn clip_layer(band : view::View, w : () -> Double) -> Unit {
     o.over(view::Live::Is(true)).presses(view::Live::Is(false)) |> ignore
     o.show(fn() { clipping.get() }, fn(c) {
       let come = motion::NodeWay::new(0.0)
-      come.go_ms(c, 1.0, if motion_off() { 1.0 } else { 160.0 })
+      come.go_ms(c, 1.0, if motion_off_now() { 1.0 } else { 160.0 })
       c.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))).alpha(view::Live::By(fn() { come.shown(c) })) |> ignore
       let ax = fn() { x_drawn_of(c, clip_a.get(), w()) }
       let bx = fn() { x_drawn_of(c, clip_b.get(), w()) }
@@ -571,9 +571,9 @@ fn hover_card(band : view::View, w : () -> Double) -> Unit {
   let pic_w = card_w - 8.0
   let pic_h = pic_w * 9.0 / 16.0
   let card_h = pic_h + 40.0
-  let last_key : mbt_compat::Ref[String] = mbt_compat::ref_new("")
+  let last_key : signals::Ref[String] = signals::ref_new("")
   let recent_keys : Array[String] = []
-  let last_hover_at : mbt_compat::Ref[Double] = mbt_compat::ref_new(-1.0)
+  let last_hover_at : signals::Ref[Double] = signals::ref_new(-1.0)
   band.box(fn(o) {
     o.over(view::Live::Is(true)).presses(view::Live::Is(false)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
     // Hold hover 120 ms on leave to prevent card flicker during transient pointer-leave events.
@@ -585,7 +585,7 @@ fn hover_card(band : view::View, w : () -> Double) -> Unit {
     }
     let fade = motion::NodeWay::new(0.0)
     // Pin horizontal position on first hover; only the frame updates as the pointer moves.
-    let placed : mbt_compat::Ref[Option[Double]] = mbt_compat::ref_new(None)
+    let placed : signals::Ref[Option[Double]] = signals::ref_new(None)
     o.reacts(shown_now, fn(on) {
       if !on {
         placed.v = None
@@ -733,7 +733,7 @@ fn hover_card(band : view::View, w : () -> Double) -> Unit {
             ui::stream(ov, hover_deck().stream(), fit=ui::FitContain, closes=false).grow(view::Live::Is(1.0)) |> ignore
           }
         }, at_once=true)
-        let missing_due : mbt_compat::Ref[() -> Unit] = mbt_compat::ref_new(fn() {  })
+        let missing_due : signals::Ref[() -> Unit] = signals::ref_new(fn() {  })
         pic.reacts(fn() {
           data()
           idx_tick.get() |> ignore

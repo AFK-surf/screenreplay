@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "dmath"
 import "signals"
 import "view"
 
@@ -77,7 +77,7 @@ fn time_ticks(parent : view::View, w : () -> Double) -> Unit {
     let reach = signals::computed_by(fn(_) {
       let (from, len) = shown(o)
       let width = dmax(1.0, w())
-      let q = min_view * mbt_compat::math_pow(1.5, (mbt_compat::math_ln(dmax(1.0, len / min_view)) / mbt_compat::math_ln(1.5)).floor())
+      let q = min_view * dmath::pow(1.5, (dmath::ln(dmax(1.0, len / min_view)) / dmath::ln(1.5)).floor())
       let at = (from / q).floor() * q
       (at - q, at + 3.0 * q, tick_step(len, width))
     }, same=fn(a, b) { a == b })

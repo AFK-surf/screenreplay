@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "dmath"
 import "pixels"
 import "signals"
 import "view"
@@ -17,7 +17,7 @@ pub fn __mbt_eq_axis(a : Axis, b : Axis) -> Bool {
 }
 
 fn seam_w(skip : Double) -> Double {
-  clamp(8.0 + 5.6 * mbt_compat::math_ln(dmax(1.0, skip) / 300000.0) / mbt_compat::math_ln(2.0), 5.0, 28.0)}
+  clamp(8.0 + 5.6 * dmath::ln(dmax(1.0, skip) / 300000.0) / dmath::ln(2.0), 5.0, 28.0)}
 
 fn axis() -> Option[Axis] {
   axis_now.get()}

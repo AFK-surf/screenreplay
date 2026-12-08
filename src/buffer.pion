@@ -1,4 +1,6 @@
-import "mbt_compat"
+import "codec"
+import "collections"
+import "utf16"
 import "ui"
 import "hostapi"
 
@@ -15,7 +17,7 @@ fn rp_local_offset() -> Int {
 
 
 fn cstr(s : String) -> Bytes {
-  mbt_compat::utf8_encode(s + "\u{0}")}
+  utf16::encode_utf8(s + "\u{0}")}
 
 fn env_or(name : String, fallback : String) -> String {
   let v = ui::env(name)
@@ -159,8 +161,8 @@ fn read_text(path : String) -> String {
     text
   }}
 
-fn parse(text : String) -> Option[mbt_compat::MbtJson] {
-  match mbt_compat::mbt_json_parse(text) { Ok(__mbt_ok_4) => Some(__mbt_ok_4), Err(_) => Option::None }}
+fn parse(text : String) -> Option[codec::Json] {
+  match codec::parse_json(text) { Ok(__mbt_ok_4) => Some(__mbt_ok_4), Err(_) => Option::None }}
 
 fn duration_of(json_path : String) -> Option[(Double, Int)] {
   match parse(read_text(json_path)) {
@@ -185,7 +187,7 @@ fn load() -> Unit {
   index_start()
   let old_base = t0()
   let current_path = if current.v >= 0 && current.v < segs.length() { segs[current.v].path } else { "" }
-  let known : mbt_compat::OrderedMap[String, Seg] = mbt_compat::ordered_map_new()
+  let known : collections::OrderedMap[String, Seg] = collections::ordered_map_new()
   for seg in segs { known.set(seg.path, seg) }
   let found : Array[Seg] = []
   for dir in buffer_dirs() {
@@ -215,7 +217,7 @@ fn load() -> Unit {
     for i, seg in found { if seg.path != segs[i].path { changed = true; break } }
   }
   if changed {
-    let kept : mbt_compat::OrderedMap[String, Bool] = mbt_compat::ordered_map_new()
+    let kept : collections::OrderedMap[String, Bool] = collections::ordered_map_new()
     for seg in found {
       kept.set(seg.path, true)
     }
@@ -297,9 +299,9 @@ fn load_marks_incremental() -> Bool {
   let had = marks.length()
   for i in 0..<(lines.length() - 1) {
     match parse(lines[i]) {
-      Option::Some(mbt_compat::MbtJson::Object(o)) => {
+      Option::Some(codec::Json::Object(o)) => {
         match o.get("at") {
-          Some(mbt_compat::MbtJson::Number(at, _)) if at >= purged_before.v => marks.push(at)
+          Some(codec::Json::Number(at, _)) if at >= purged_before.v => marks.push(at)
           _ => ()
         }
       }
@@ -347,9 +349,9 @@ fn load_apps_incremental() -> Bool {
   let had = apps.length()
   for i in 0..<(lines.length() - 1) {
     match parse(lines[i]) {
-      Option::Some(mbt_compat::MbtJson::Object(o)) => {
+      Option::Some(codec::Json::Object(o)) => {
         match (o.get("at"), o.get("app")) {
-          (Some(mbt_compat::MbtJson::Number(at, _)), Some(mbt_compat::MbtJson::String(app))) if at >= purged_before.v => apps.push((at, app))
+          (Some(codec::Json::Number(at, _)), Some(codec::Json::String(app))) if at >= purged_before.v => apps.push((at, app))
           _ => ()
         }
       }

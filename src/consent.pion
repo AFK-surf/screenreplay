@@ -1,4 +1,3 @@
-import "mbt_compat"
 import "pixels"
 import "signals"
 import "ui"
@@ -128,7 +127,7 @@ fn consent_button(parent : view::View, label : () -> String, press : () -> Unit,
 fn consent_choice(parent : view::View) -> Unit {
   let labels = fn() { [t("30 分钟"), t("1 小时"), t("2 小时"), t("4 小时")] }
   let chosen = fn() { index_of(window_choices, consent_window.get(), 2) }
-  let key : mbt_compat::Ref[Option[view::View]] = mbt_compat::ref_new(None)
+  let key : signals::Ref[Option[view::View]] = signals::ref_new(None)
   let k = pressable(parent, fn() { t("保留最近") }, fn() {
     guard key.v is Some(b) else { return }
     let now_i = signals::untracked(chosen)

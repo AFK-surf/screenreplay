@@ -1,5 +1,6 @@
+import "collections"
+import "dmath"
 import "hostapi"
-import "mbt_compat"
 import "motion"
 import "pixels"
 import "signals"
@@ -232,7 +233,7 @@ fn loud_picture(w : Double, from : Double, len : Double, ink : Int64) -> Option[
     return Option::None
   }
   let r = fn(v : Double) { (v * 10.0).round() / 10.0 }
-  let xs = mbt_compat::arr_makei(n, fn(i) { ((k0 + i.to_double()) * cell - from) / len * w })
+  let xs = collections::arr_makei(n, fn(i) { ((k0 + i.to_double()) * cell - from) / len * w })
   let top_y = Array::make(n, strip_h)
   let mut any = false
   for i in 0..<n {
@@ -240,7 +241,7 @@ fn loud_picture(w : Double, from : Double, len : Double, ink : Int64) -> Option[
     if s >= 26.0 {
       any = true
       // Input is -50..0 dB mapped to 0..255; gamma 1.6 prevents typical -20 dB audio from pegging the top.
-      top_y[i] = r(strip_h - mbt_compat::math_pow(s / 255.0, 1.6) * (strip_h - 6.0))
+      top_y[i] = r(strip_h - dmath::pow(s / 255.0, 1.6) * (strip_h - 6.0))
     }
   }
   if !any {
@@ -318,12 +319,12 @@ fn heat_pictures(w : Double, from : Double, len : Double) -> (Option[pixels::Vec
   for i in 0..<n {
     sum2[i + 1] = sum2[i] + box(sum, i)
   }
-  let steps = mbt_compat::arr_makei(n, fn(i) {
+  let steps = collections::arr_makei(n, fn(i) {
     let v = box(sum2, i)
     (dmin(1.0, v / 255.0) * heat_steps.to_double()).round().to_int()
   })
   let x_of = fn(at : Double) { clamp((at - from) / len * w, 0.0, w) }
-  let paths = mbt_compat::arr_makei(heat_steps + 1, fn(_) { StringBuilder() })
+  let paths = collections::arr_makei(heat_steps + 1, fn(_) { StringBuilder() })
   // Draw across continuous recorded runs (not per-app pieces) to avoid gaps at app switches.
   for p in runs_now.get() {
     if p.1 <= from || p.0 >= from + len {
@@ -476,10 +477,10 @@ fn playhead_path(w : Double, cap_h : Double, total_h : Double, sl : Double) -> S
     let u_m = f_max * t
     let s_small = dmin(1.0, t / 0.45)
     let alpha = 1.5707963267948966 * (1.0 - (1.0 - s_small) * (1.0 - s_small))
-    let tu = -mbt_compat::math_sin(alpha)
-    let ty = mbt_compat::math_cos(alpha)
-    let cy = c_max * (t * 0.65 + mbt_compat::math_pow(t, 0.72) * 0.35)
-    let fy = fy_max * (t * 0.55 + mbt_compat::math_pow(t, 0.6) * 0.45)
+    let tu = -dmath::sin(alpha)
+    let ty = dmath::cos(alpha)
+    let cy = c_max * (t * 0.65 + dmath::pow(t, 0.72) * 0.35)
+    let fy = fy_max * (t * 0.55 + dmath::pow(t, 0.6) * 0.45)
     let l0 = cy * (1.0 - q)
     let du = dr - u_m
     let l1 = (du * du + cy * cy).sqrt() * 0.452548
@@ -501,10 +502,10 @@ fn playhead_path(w : Double, cap_h : Double, total_h : Double, sl : Double) -> S
     let u_m = f_max * t
     let s_small = dmin(1.0, t / 0.45)
     let alpha = 1.5707963267948966 * (1.0 - (1.0 - s_small) * (1.0 - s_small))
-    let tu = -mbt_compat::math_sin(alpha)
-    let ty = mbt_compat::math_cos(alpha)
-    let cy = c_max * (t * 0.65 + mbt_compat::math_pow(t, 0.72) * 0.35)
-    let fy = fy_max * (t * 0.55 + mbt_compat::math_pow(t, 0.6) * 0.45)
+    let tu = -dmath::sin(alpha)
+    let ty = dmath::cos(alpha)
+    let cy = c_max * (t * 0.65 + dmath::pow(t, 0.72) * 0.35)
+    let fy = fy_max * (t * 0.55 + dmath::pow(t, 0.6) * 0.45)
     let l0 = cy * (1.0 - q)
     let du = dl - u_m
     let l1 = (du * du + cy * cy).sqrt() * 0.452548
@@ -671,7 +672,7 @@ fn block_wheel(e : view::Wheel, x : Double, w : Double) -> Unit {
   let len = signals::untracked(view_len)
   if (e.mods & (ui::wheel_mod_ctrl | ui::wheel_mod_cmd | ui::wheel_mod_pinch)) != 0 && e.dy != 0.0 {
     let (from, slen) = shown_now()
-    zoom_about(mbt_compat::math_exp(-e.dy * 0.001), from + clamp(x / w, 0.0, 1.0) * slen)
+    zoom_about(dmath::exp(-e.dy * 0.001), from + clamp(x / w, 0.0, 1.0) * slen)
   } else {
     pan_timeline((if e.dx != 0.0 { e.dx } else { e.dy }) * 0.0005 * len)
   }
@@ -782,7 +783,7 @@ fn timeline(parent : view::View) -> Unit {
         |> ignore
         current_piece(s, w)
         // During overview drag, keep existing 3x cover until viewport exits it to avoid per-move rebuilds.
-        let loud_held : mbt_compat::Ref[Option[(Double, Double, Double)]] = mbt_compat::ref_new(None)
+        let loud_held : signals::Ref[Option[(Double, Double, Double)]] = signals::ref_new(None)
         let loud_cover = signals::computed_by(fn(_) {
           let c = cover.get()
           let (from, len) = shown(s)

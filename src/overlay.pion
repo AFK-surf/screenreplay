@@ -1,6 +1,5 @@
 import "lg"
 import "kit"
-import "mbt_compat"
 import "motion"
 import "signals"
 import "view"
@@ -11,7 +10,7 @@ fn sr_tip_look() -> kit::TipLook {
     ink: 0xF5F6F8FFL,
     edge: (1.0, tone(0xFFFFFF24L, 0x00000024L)),
     shadow: (10.0, 3.0, tone(0x00000066L, 0x0000002EL)),
-    radius: 6.0,
+    radius: -1.0,
     size: 11.5,
     line: 15.0,
     weight: 500,
@@ -21,7 +20,7 @@ fn sr_tip_look() -> kit::TipLook {
     max_width: 300.0,
     cap_ground: 0xFFFFFF1FL,
     cap_ink: 0xD4D7DDFFL,
-    cap_radius: 4.0,
+    cap_radius: -1.0,
     cap_size: 10.5,
     cap_line: 14.0,
     cap_weight: 600,
@@ -165,7 +164,7 @@ fn menu_layer(root : view::View) -> Unit {
       layer_keys(m, ["escape"])
       m.box(fn(panel) {
         let open = motion::NodeWay::new(0.0)
-        open.go_ms(panel, 1.0, if motion_off() { 1.0 } else { 120.0 })
+        open.go_ms(panel, 1.0, if motion_off_now() { 1.0 } else { 120.0 })
         panel
         .alpha(view::Live::By(fn() { open.shown(panel) }))
         .scale(view::Live::By(fn() { if motion_off() { 1.0 } else { 0.96 + 0.04 * open.shown(panel) } }), about=if menu_above.v { view::Pivot::At(0.5, 1.0) } else { view::Pivot::At(1.0, 0.0) })
@@ -257,7 +256,7 @@ fn told_layer(parent : view::View) -> Unit {
   parent.box(fn(o) {
     o.over(view::Live::Is(true)).presses(view::Live::Is(false)).lines_up(view::Live::Is(Some(view::Along::Middle))).padding(view::Live::Is((0.0, 16.0, 0.0, 0.0))) |> ignore
     let way = motion::NodeWay::new(0.0)
-    let kept = mbt_compat::ref_new("")
+    let kept = signals::ref_new("")
     o.reacts(fn() { told.get().0 != "" }, fn(on) {
       way.go_ms(o, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 120.0 } else { 200.0 })
     })

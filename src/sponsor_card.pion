@@ -48,7 +48,7 @@ fn sponsor_card(p : view::View) -> Unit {
     let sheen = motion::NodeWay::new(0.0)
     let glow = motion::NodeWay::new(0.0)
     let held = motion::NodeWay::new(1.0)
-    let still = motion_off()
+    let still = motion_off_now()
     if !still {
       steam.go_ms(card, 2.45, steam_breath * 2.0, ease=ui::Ease::Linear)
       sheen.go(card, 1.0, motion::tween(820.0, ease=ui::Ease::Out, delay=240.0))

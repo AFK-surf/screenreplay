@@ -1,4 +1,4 @@
-import "mbt_compat"
+import "codec"
 import "signals"
 import "view"
 
@@ -123,9 +123,9 @@ fn diagnostics_text() -> String {
   let info = recording_info()
   let codec = if info.codec == "" { "-" } else { info.codec }
   let why = match state_json() {
-    Option::Some(mbt_compat::MbtJson::Object(o)) =>
+    Option::Some(codec::Json::Object(o)) =>
       match o.get("codecWhy") {
-        Some(mbt_compat::MbtJson::String(w)) => w
+        Some(codec::Json::String(w)) => w
         _ => ""
       }
     _ => ""
