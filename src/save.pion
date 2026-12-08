@@ -649,7 +649,7 @@ fn label_at(labels : () -> Array[String], i : Int) -> String {
 
 fn segmented_track(parent : view::View, labels : () -> Array[String], chosen : () -> Int, choose : (Int) -> Unit, col : () -> Double) -> Unit {
   parent.box(fn(track) {
-    track.row(view::Live::Is(true)).pad(view::Live::Is(2.0)).radius(view::Live::Is(7.0)).ground(view::Live::By(fn() { tone(c_bg(), c_s2()) })) |> ignore
+    track.row(view::Live::Is(true)).pad(view::Live::Is(2.0)).radius(view::Live::Is(14.0)).ground(view::Live::By(fn() { tone(c_bg(), c_s2()) })) |> ignore
     let slide = motion::NodeWay::new(signals::untracked(chosen).to_double())
     track.reacts(chosen, fn(i) {
       slide.go_ms(track, i.to_double(), if motion_off() { 1.0 } else { 180.0 })
@@ -659,7 +659,7 @@ fn segmented_track(parent : view::View, labels : () -> Array[String], chosen : (
       o.box(fn(g) {
         g
         .height(view::Live::Is(Some(24.0)))
-        .radius(view::Live::Is(5.0))
+        .radius(view::Live::Is(12.0))
         .ground(view::Live::By(fn() { tone(c_s4(), 0xFFFFFFFFL) }))
         .shadow(view::Live::By(fn() { if is_dark() { (0.0, 0.0, 0L) } else { (2.0, 1.0, 0x1112142EL) } }))
         .width(view::Live::By(fn() { Some(col()) }))
@@ -675,7 +675,7 @@ fn segmented_track(parent : view::View, labels : () -> Array[String], chosen : (
         b
         .height(view::Live::Is(Some(24.0)))
         .width(view::Live::By(fn() { Some(col()) }))
-        .radius(view::Live::Is(5.0))
+        .radius(view::Live::Is(12.0))
         .lines_up(view::Live::Is(Some(view::Along::Middle)))
         .lies_along(view::Live::Is(view::Lies::Middle))
         .cursor(view::Live::Is(Some(view::Cursor::Arrow)))
