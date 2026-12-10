@@ -31,6 +31,11 @@ on:
       - '.github/workflows/windows.yml'
 permissions:
   contents: read
+# (a fixed per-file group, not github.workflow: called from release.yml, github.workflow is the caller's name, and
+# windows.yml and macos.yml would then share one group and cancel each other; only pull requests are cancelled)
+concurrency:
+  group: windows-package-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   INVAR_SHA: 097d2b4a398ae1f461b9740c1906f045863aee35
   PION_PACKAGES_SHA: 16b604ef1d8017081f3fe6d4529adf5cb242f194
@@ -105,8 +110,9 @@ jobs:
             pion-cas-win-x64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-
             pion-cas-win-x64-${{ env.PION_SHA }}-
 
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
+      - name: Restore NuGet packages
+        id: nuget-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.nuget/packages
           key: nuget-win-x64-${{ hashFiles('screenreplay/recorder/ReplayRecorder.csproj') }}
@@ -222,8 +228,17 @@ jobs:
           PION_CACHE_DIR: ${{ runner.temp }}\pion-cas
         run: .\screenreplay\scripts\build.ps1 -StageDir screenreplay\out-setup-stage\stage
 
+      - name: Save NuGet packages
+        if: github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-win-x64-${{ hashFiles('screenreplay/recorder/ReplayRecorder.csproj') }}
+
+      # (heavy caches are saved from main pushes only: pull requests reuse main's warm caches instead of writing their
+      # own copies that evict main's)
       - name: Save pion CAS
-        if: always() && steps.cas-cache.outputs.cache-hit != 'true'
+        if: always() && github.ref == 'refs/heads/main' && steps.cas-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}\pion-cas

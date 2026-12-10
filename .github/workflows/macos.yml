@@ -27,6 +27,11 @@ on:
       - '.github/workflows/macos.yml'
 permissions:
   contents: read
+# (a fixed per-file group, not github.workflow: called from release.yml, github.workflow is the caller's name, and
+# macos.yml and windows.yml would then share one group and cancel each other; only pull requests are cancelled)
+concurrency:
+  group: macos-package-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   INVAR_SHA: 097d2b4a398ae1f461b9740c1906f045863aee35
   PION_PACKAGES_SHA: 16b604ef1d8017081f3fe6d4529adf5cb242f194
@@ -126,16 +131,20 @@ jobs:
             pion/out/libpionrt.a
           key: pion-macos-arm64-s1-${{ env.PION_SHA }}
 
-      - name: Cache pion CAS
-        uses: actions/cache@v4
+      # (heavy caches are restored everywhere but saved from main pushes only: pull requests reuse main's warm caches
+      # instead of writing their own copies that evict main's)
+      - name: Restore pion CAS
+        id: cas-cache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/pion-cas
           key: pion-cas-macos-arm64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**') }}
           restore-keys: |
             pion-cas-macos-arm64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-
 
-      - name: Cache SwiftPM build
-        uses: actions/cache@v4
+      - name: Restore SwiftPM build
+        id: swiftpm-cache
+        uses: actions/cache/restore@v4
         with:
           path: screenreplay/mac/.build
           key: swiftpm-macos-arm64-${{ hashFiles('screenreplay/mac/Package.swift', 'screenreplay/mac/Package.resolved', 'screenreplay/mac/Sources/**', 'screenreplay/mac/vendor/**') }}
@@ -150,6 +159,20 @@ jobs:
           PION_RT_LIB: ${{ github.workspace }}/pion/out/libpionrt.a
           PION_CACHE_DIR: ${{ runner.temp }}/pion-cas
         run: bash screenreplay/scripts/build-mac.sh --test
+
+      - name: Save pion CAS
+        if: github.ref == 'refs/heads/main' && steps.cas-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/pion-cas
+          key: pion-cas-macos-arm64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**') }}
+
+      - name: Save SwiftPM build
+        if: github.ref == 'refs/heads/main' && steps.swiftpm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: screenreplay/mac/.build
+          key: swiftpm-macos-arm64-${{ hashFiles('screenreplay/mac/Package.swift', 'screenreplay/mac/Package.resolved', 'screenreplay/mac/Sources/**', 'screenreplay/mac/vendor/**') }}
 
       - name: Sign and notarize ScreenReplay.app
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
