@@ -411,3 +411,18 @@ test "Newest LRU keeps bounded keys, promotes on touch, and forgets by prefix" {
   assert_eq_int(lru.keys.length(), 1, "prefix removed")
   assert_eq_str(lru.keys[0], "ix:a.mp4:0", "unrelated segment kept")
 }
+
+test "drawn_spans keeps boundary after a brief intermediate app blip" {
+  test_reset_fixture()
+  apps.clear()
+  let base = segs[0].start
+  apps.push((base, "Code"))
+  apps.push((base + 30000.0, "explorer"))
+  apps.push((base + 30120.0, "Chrome"))
+  data_changed()
+
+  let spans = drawn_spans(900.0, 0.0, 90000.0)
+  assert_eq_int(spans.length(), 2, "wide apps separated despite 120ms explorer blip")
+  assert_true((spans[0].1 - 301.2).abs() < 0.01, "first span absorbs trailing blip")
+  assert_true((spans[1].0 - 301.2).abs() < 0.01, "second span starts at Chrome boundary")
+}

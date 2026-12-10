@@ -51,6 +51,13 @@ footer { border-top: 1px solid var(--hair); padding: 24px 0 36px; color: var(--t
     <h1 data-zh="更新日志" data-en="Changelog">更新日志</h1>
 
     <article class="ver-card">
+      <div class="ver-head"><h2>0.1.33</h2><span>2026-12-10</span></div>
+      <ul>
+        <li data-zh="修复 Windows 后台录制在系统未触发前台切换事件时，时间轴应用边界最多延迟 2 秒或漏记短切换的问题；同步修复短暂 Alt+Tab / 任务栏切换吞掉时间轴应用分隔线的问题。" data-en="Fixed up to 2 s app-switch boundary lag (and missed brief switches) on Windows when EVENT_SYSTEM_FOREGROUND does not fire, and preserved timeline app dividers after brief Alt+Tab / taskbar blips.">修复 Windows 后台录制在系统未触发前台切换事件时，时间轴应用边界最多延迟 2 秒或漏记短切换的问题；同步修复短暂 Alt+Tab / 任务栏切换吞掉时间轴应用分隔线的问题。</li>
+      </ul>
+    </article>
+
+    <article class="ver-card">
       <div class="ver-head"><h2>0.1.32</h2><span>2026-12-10</span></div>
       <ul>
         <li data-zh="同步上游 Pion 与 Invar 图形渲染与界面组件底座，优化渲染管线与界面稳定性。" data-en="Updated the underlying Pion toolchain and Invar GPU UI framework for rendering pipeline and UI stability improvements.">同步上游 Pion 与 Invar 图形渲染与界面组件底座，优化渲染管线与界面稳定性。</li>

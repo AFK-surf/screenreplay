@@ -78,7 +78,7 @@ Completely free, every feature, no time limit. If it helps you, you can support 
 
 **Search terms (≤ 7):** screen recorder, instant replay, rewind, screen capture, clip, game recording, background recording
 
-**What's new in this version (0.1.32):** Updated the underlying Pion toolchain and Invar GPU UI framework for rendering pipeline and UI stability improvements.
+**What's new in this version (0.1.33):** More accurate app-switch boundaries on the timeline: Windows background recording now detects foreground changes across all window events and 100 ms ticks instead of waiting on a 2-second poll when `EVENT_SYSTEM_FOREGROUND` is missed, and the timeline preserves app boundary dividers after brief Alt+Tab / taskbar blips.
 
 **Copyright:** © 2026 pengx17 · **Privacy policy URL:** https://screenreplay.hisenxpress.workers.dev/privacy ·
 **Website:** https://screenreplay.hisenxpress.workers.dev · **Support contact:** the site's feedback link.
@@ -122,7 +122,7 @@ ScreenReplay 用显卡的硬件编码器在后台安静地录屏，只保留最�
 
 **搜索词：** 录屏, 即时回放, 回放, 屏幕录制, 剪辑, 游戏录制, 后台录制
 
-**此版本新增内容（0.1.32）：** 同步上游 Pion 与 Invar 图形渲染与界面组件底座，优化渲染管线与界面稳定性。
+**此版本新增内容（0.1.33）：** 应用切换边界更准确：Windows 后台录制在系统未触发前台事件时也能随窗口事件与 100 ms 采样立即捕获应用切换，消除原先最多 2 秒的偏移与短切换漏记；同时修复时间轴在短暂 Alt+Tab / 任务栏切换后吞掉应用分隔线的问题。
 
 ## Screenshots (1920×1080 or larger, English and Chinese sets, fixture recordings only)
 

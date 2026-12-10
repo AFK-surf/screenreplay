@@ -168,11 +168,12 @@ fn drawn_spans(w : Double, from : Double, len : Double) -> Array[(Double, Double
     if touching && (b - a < cut_min_w || last_w < cut_min_w) {
       let k = out.length() - 1
       out[k] = (out[k].0, b)
+      last_w = out[k].1 - out[k].0
     } else {
       out.push((a, b))
+      last_w = b - a
     }
     last_end = p.1
-    last_w = b - a
   }
   out}
 

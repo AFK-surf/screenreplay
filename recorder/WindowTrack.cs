@@ -112,6 +112,9 @@ internal sealed class WindowTrack : IDisposable
     private readonly Dictionary<uint, string> processNames = [];
     private bool dirty = true;
     private string last = "";
+    private IntPtr lastRawFg;
+    private uint lastRawFgPid;
+    private IntPtr lastShownFg;
     private bool active;
 
     public bool Active
@@ -173,7 +176,14 @@ internal sealed class WindowTrack : IDisposable
             }
         }
 
-        timer = window.Every(100, () => Flush(false));
+        lastRawFg = IntPtr.Zero;
+        lastRawFgPid = 0;
+        lastShownFg = IntPtr.Zero;
+        timer = window.Every(100, () =>
+        {
+            CheckForeground(force: false);
+            Flush(false);
+        });
         dirty = true;
     }
 
@@ -200,6 +210,14 @@ internal sealed class WindowTrack : IDisposable
         {
             dirty = true;
             desktopSwitch?.Invoke();
+            CheckForeground(force: true);
+            return;
+        }
+
+        if (ev == EventSystemForeground)
+        {
+            dirty = true;
+            CheckForeground(force: true);
             return;
         }
 
@@ -217,11 +235,34 @@ internal sealed class WindowTrack : IDisposable
         }
 
         dirty = true;
-        if (ev == EventSystemForeground)
+        CheckForeground(force: false);
+    }
+
+    private void CheckForeground(bool force)
+    {
+        if (!Active)
         {
-            foreground(hwnd);
-            Flush(true);
+            return;
         }
+
+        var raw = GetForegroundWindow();
+        var pid = raw != IntPtr.Zero ? ForegroundApp.PidOf(raw) : 0u;
+        if (!force && raw == lastRawFg && pid == lastRawFgPid && (raw == IntPtr.Zero || !ForegroundApp.Unseen(raw)))
+        {
+            return;
+        }
+
+        var shown = ForegroundApp.Shown(raw);
+        if (!force && raw == lastRawFg && pid == lastRawFgPid && shown == lastShownFg)
+        {
+            return;
+        }
+
+        lastRawFg = raw;
+        lastRawFgPid = pid;
+        lastShownFg = shown;
+        foreground(shown);
+        Flush(true);
     }
 
     private static bool IsTopLevel(IntPtr hwnd) => GetAncestorRoot(hwnd) == hwnd;
@@ -259,6 +300,9 @@ internal sealed class WindowTrack : IDisposable
     public void Restart()
     {
         last = "";
+        lastRawFg = IntPtr.Zero;
+        lastRawFgPid = 0;
+        lastShownFg = IntPtr.Zero;
         dirty = true;
     }
 
@@ -410,6 +454,9 @@ internal sealed class WindowTrack : IDisposable
         {
         }
         last = "";
+        lastRawFg = IntPtr.Zero;
+        lastRawFgPid = 0;
+        lastShownFg = IntPtr.Zero;
         dirty = true;
     }
 
