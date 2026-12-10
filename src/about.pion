@@ -2,7 +2,7 @@ import "codec"
 import "signals"
 import "view"
 
-let app_version : String = "0.1.31"
+let app_version : String = "0.1.32"
 
 pub struct UpdateStatus {
   state : String

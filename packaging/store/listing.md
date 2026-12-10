@@ -78,7 +78,7 @@ Completely free, every feature, no time limit. If it helps you, you can support 
 
 **Search terms (≤ 7):** screen recorder, instant replay, rewind, screen capture, clip, game recording, background recording
 
-**What's new in this version (0.1.31):** Sharper, smaller exports: on NVIDIA graphics, H.264 / H.265 / AV1 exports now use NVENC at constant quality with high-quality GPU downscaling (desktop clips come out at 25–55% of the size at the same or better quality, and busy game footage is much clearer), cropped exports included; other graphics use constant-quality Media Foundation encoding. Export speed on 4K60 recordings is unchanged.
+**What's new in this version (0.1.32):** Updated the underlying Pion toolchain and Invar GPU UI framework for rendering pipeline and UI stability improvements.
 
 **Copyright:** © 2026 pengx17 · **Privacy policy URL:** https://screenreplay.hisenxpress.workers.dev/privacy ·
 **Website:** https://screenreplay.hisenxpress.workers.dev · **Support contact:** the site's feedback link.
@@ -122,7 +122,7 @@ ScreenReplay 用显卡的硬件编码器在后台安静地录屏，只保留最�
 
 **搜索词：** 录屏, 即时回放, 回放, 屏幕录制, 剪辑, 游戏录制, 后台录制
 
-**此版本新增内容（0.1.31）：** 导出更清晰、更小：NVIDIA 显卡上 H.264 / H.265 / AV1 导出改用 NVENC 恒定画质编码，配合显卡高质量缩放（桌面片段体积降到原来的 25–55%，画质持平或更好；游戏画面明显更清楚），区域裁剪导出同样适用；其他显卡改用 Media Foundation 恒定画质编码。4K60 录像的导出速度不变。
+**此版本新增内容（0.1.32）：** 同步上游 Pion 与 Invar 图形渲染与界面组件底座，优化渲染管线与界面稳定性。
 
 ## Screenshots (1920×1080 or larger, English and Chinese sets, fixture recordings only)
 

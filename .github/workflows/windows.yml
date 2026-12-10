@@ -37,9 +37,9 @@ concurrency:
   group: windows-package-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  INVAR_SHA: 097d2b4a398ae1f461b9740c1906f045863aee35
-  PION_PACKAGES_SHA: 16b604ef1d8017081f3fe6d4529adf5cb242f194
-  PION_SHA: 47991b90fcee067447c6a115c15d9e007bdbd326
+  INVAR_SHA: 9319949cb878b36bc244d0f8ddd24e6cf6d9bb7d
+  PION_PACKAGES_SHA: 5f1d4bd279bb2135acd2601ddbe0350d62f8234a
+  PION_SHA: a20749c6b64ad76055f22342d538af343caa7961
 jobs:
   package:
     runs-on: windows-2022
