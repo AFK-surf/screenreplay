@@ -691,6 +691,12 @@ internal sealed class RecorderApp : IDisposable
             await RequestBorderlessAsync();
             recorder ??= CreateRecorder(target);
             await recorder.StartAsync(target, CancellationToken.None);
+            if (!windows.Active)
+            {
+                windows.Active = true;
+                windows.Restart();
+            }
+            NoteForegroundApp();
             SetStatus("recording");
         }
         catch (Exception ex)
