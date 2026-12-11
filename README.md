@@ -30,7 +30,7 @@ On macOS (Apple silicon, macOS 14+), `ScreenReplay-mac.zip` is signed with AFK A
 - **Timeline**:
   - Shows which app was in front at every moment (`windows.jsonl`, kept strictly on this PC), audio loudness, markers, hover thumbnails, and a 100 ms input activity heat strip above the track (keyboard, mouse clicks/wheel, and XInput/HID controller counts only — never which keys or where)
   - **Filter by app**: click the Apps chip to keep only selected apps on the timeline; stretches spent in other apps fold into thin seams showing how much time was skipped
-  - Mouse wheel pans horizontally; `Ctrl+wheel` zooms around the pointer; click jumps the playhead; right-click opens the context menu (add marker, copy frame, set clip start/end)
+  - Mouse wheel pans horizontally; `Ctrl+wheel` zooms around the pointer; click jumps the playhead; right-click opens the context menu (add marker, copy frame, set clip start/end, clip the whole stretch of the app under the pointer)
 - **Playback**:
   - `Space` or `K` play/pause; `,` / `.` step one recorded frame backward/forward; `←` / `→` jump 5 s (`Shift`: 1 s); `J` / `L` jump 15 s; `Home` / `End` jump to start/end; `[` / `]` jump between markers
   - `Ctrl+wheel` over the picture zooms up to 8× around the pointer (`0` resets); double-click toggles fullscreen
