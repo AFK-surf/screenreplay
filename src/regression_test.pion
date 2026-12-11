@@ -426,3 +426,45 @@ test "drawn_spans keeps boundary after a brief intermediate app blip" {
   assert_true((spans[0].1 - 301.2).abs() < 0.01, "first span absorbs trailing blip")
   assert_true((spans[1].0 - 301.2).abs() < 0.01, "second span starts at Chrome boundary")
 }
+
+test "right-click menu clips an app's whole continuous stretch" {
+  test_reset_fixture()
+  let base = segs[0].start
+  match menu_shown.untracked() {
+    Some(_) => close_menu()
+    None => ()
+  }
+
+  open_moment_menu(100.0, 100.0, 30000.0, false)
+  let entries = match menu_shown.untracked() {
+    Some((_, _, es)) => es
+    None => []
+  }
+  assert_eq_int(entries.length(), 6, "moment menu rows with the app stretch row last")
+  match entries[entries.length() - 1] {
+    Some(e) => {
+      assert_eq_str(e.label, "剪辑「Chrome」这一整段", "label names the app under the pointer")
+      assert_eq_str(e.key, "0:25", "key shows the stretch length")
+      assert_eq_bool(clipping.untracked(), false, "not clipping before the row is chosen")
+      (e.act)()
+    }
+    None => assert_true(false, "last row should be an entry")
+  }
+  assert_eq_bool(clipping.untracked(), true, "choosing the row enters clip mode")
+  assert_eq_f64(clip_a.untracked(), 25000.0, "clip starts where Chrome came to the front")
+  assert_eq_f64(clip_b.untracked(), 50000.0, "clip ends where Chrome left")
+
+  // Already clipping: the row retargets the range without leaving clip mode.
+  open_moment_menu(100.0, 100.0, 80000.0, false)
+  let entries = match menu_shown.untracked() {
+    Some((_, _, es)) => es
+    None => []
+  }
+  match entries[entries.length() - 1] {
+    Some(e) => (e.act)()
+    None => assert_true(false, "last row should be an entry")
+  }
+  assert_eq_f64(clip_a.untracked(), 72000.0, "second Code stretch start")
+  assert_eq_f64(clip_b.untracked(), 90000.0, "second Code stretch end")
+  assert_true(base > 0.0, "fixture base")
+}

@@ -98,7 +98,7 @@ fn open_moment_menu(x : Double, y : Double, at : Double, at_playhead : Bool) -> 
   if segs.is_empty() {
     return
   }
-  open_menu(x, y, [
+  let entries : Array[Option[MenuEntry]] = [
     Some(MenuEntry::{
       label: t(if at_playhead { "在当前位置加标记" } else { "在这里加标记" }),
       key: if at_playhead { "M" } else { "" },
@@ -134,7 +134,27 @@ fn open_moment_menu(x : Double, y : Double, at : Double, at_playhead : Bool) -> 
         show_clip()
       },
     }),
-  ])}
+  ]
+  match stretch_at(at) {
+    Option::Some((a, z)) => {
+      let name = app_name(app_at(at))
+      entries.push(Some(MenuEntry::{
+        label: tf("剪辑「{0}」这一整段", [name]),
+        key: clock(z - a),
+        act: fn() { clip_stretch(a, z) },
+      }))
+    }
+    Option::None => ()
+  }
+  open_menu(x, y, entries)}
+
+// Clip one app's whole continuous stretch (from where it came to the front to where it left).
+fn clip_stretch(a : Double, z : Double) -> Unit {
+  start_clip()
+  let end = dmin(span(), z)
+  clip_b.set(end)
+  clip_a.set(dmax(0.0, dmin(a, end - 1000.0)))
+  show_clip()}
 
 fn kbd(parent : view::View, key : String) -> Unit {
   kbd_by(parent, fn() { key })}
