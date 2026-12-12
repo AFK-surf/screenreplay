@@ -51,6 +51,13 @@ footer { border-top: 1px solid var(--hair); padding: 24px 0 36px; color: var(--t
     <h1 data-zh="更新日志" data-en="Changelog">更新日志</h1>
 
     <article class="ver-card">
+      <div class="ver-head"><h2>0.1.34</h2><span>2026-12-12</span></div>
+      <ul>
+        <li data-zh="右键时间轴新增「剪辑『应用名』这一整段」菜单项（附带片段时长），一键选中该应用在前台连续停留的整段范围并进入剪辑模式。" data-en="Right-click the timeline to clip an app's whole continuous stretch in one click (&quot;Clip all of &lt;app&gt;&quot; with its duration).">右键时间轴新增「剪辑『应用名』这一整段」菜单项（附带片段时长），一键选中该应用在前台连续停留的整段范围并进入剪辑模式。</li>
+      </ul>
+    </article>
+
+    <article class="ver-card">
       <div class="ver-head"><h2>0.1.33</h2><span>2026-12-10</span></div>
       <ul>
         <li data-zh="修复 Windows 后台录制在系统未触发前台切换事件时，时间轴应用边界最多延迟 2 秒或漏记短切换的问题；同步修复短暂 Alt+Tab / 任务栏切换吞掉时间轴应用分隔线的问题。" data-en="Fixed up to 2 s app-switch boundary lag (and missed brief switches) on Windows when EVENT_SYSTEM_FOREGROUND does not fire, and preserved timeline app dividers after brief Alt+Tab / taskbar blips.">修复 Windows 后台录制在系统未触发前台切换事件时，时间轴应用边界最多延迟 2 秒或漏记短切换的问题；同步修复短暂 Alt+Tab / 任务栏切换吞掉时间轴应用分隔线的问题。</li>
