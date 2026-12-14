@@ -687,9 +687,8 @@ fn Deck::show_near(self : Deck, at : Double) -> Unit {
     }
   }
   let dist = k - key
-  let target = if same_gop_shown && (dist <= budget * 2 || (jump_ms <= 600.0 && dist <= 120)) {
-    k
-  } else if jump_ms <= 600.0 && dist <= budget {
+  let near_budget = imax(budget, imin(240, (200.0 / dmax(0.2, self.scrub_frame_ms)).to_int()))
+  let target = if (same_gop_shown && dist <= budget * 2) || (jump_ms <= 600.0 && dist <= near_budget) {
     k
   } else {
     key
@@ -1223,7 +1222,10 @@ fn hover_live_active(a : Double) -> Bool {
   (shown - a).abs() <= tol}
 
 fn native_deck() -> Deck {
-  Deck::new(count=fn() { segs.length() }, file=fn(i) { segs[i].path }, start=fn(i) { segs[i].start - t0() }, dur=fn(i) { segs[i].dur }, span=span, play=play, speed=fn() { speed.untracked() }, wants=fn() { want_play.untracked() }, held=fn() { (grabbed.untracked() == 3 && scrub_dragged.untracked()) || key_seeking.v }, stops=fn(p) {
+  Deck::new(count=fn() { segs.length() }, file=fn(i) { segs[i].path }, start=fn(i) { segs[i].start - t0() }, dur=fn(i) { segs[i].dur }, span=span, play=play, speed=fn() { speed.untracked() }, wants=fn() { want_play.untracked() }, held=fn() {
+    let g = grabbed.untracked()
+    g == 1 || g == 2 || (g == 3 && scrub_dragged.untracked()) || (g == 4 && clip_moved.v) || key_seeking.v
+  }, stops=fn(p) {
     if clipping.untracked() && p >= clip_b.untracked() {
       set_playing(false)
       seek_to(clip_b.untracked())

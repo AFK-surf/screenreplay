@@ -578,35 +578,57 @@ fn band_moved(x : Double, w : Double) -> Unit {
     clip_moved.v = true
   }
   match g {
-    1 =>
-      if at > clip_b.untracked() {
+    1 => {
+      let target = if at > clip_b.untracked() {
         let b = clip_b.untracked()
+        let nb = clamp(at, b + 1000.0, span())
         clip_a.set(b)
-        clip_b.set(clamp(at, b + 1000.0, span()))
+        clip_b.set(nb)
         grabbed.set(2)
+        nb
       } else {
-        clip_a.set(clamp(at, 0.0, clip_b.untracked() - 1000.0))
+        let na = clamp(at, 0.0, clip_b.untracked() - 1000.0)
+        clip_a.set(na)
+        na
       }
-    2 =>
-      if at < clip_a.untracked() {
+      scrub_to(target)
+    }
+    2 => {
+      let target = if at < clip_a.untracked() {
         let a = clip_a.untracked()
+        let na = clamp(at, 0.0, a - 1000.0)
         clip_b.set(a)
-        clip_a.set(clamp(at, 0.0, a - 1000.0))
+        clip_a.set(na)
         grabbed.set(1)
+        na
       } else {
-        clip_b.set(clamp(at, clip_a.untracked() + 1000.0, span()))
+        let nb = clamp(at, clip_a.untracked() + 1000.0, span())
+        clip_b.set(nb)
+        nb
       }
+      scrub_to(target)
+    }
     3 =>
       if scrub_dragged.untracked() || (x - band_down_x.v).abs() >= 4.0 {
         scrub_dragged.set(true)
         scrub_to(snap_to_clip(at, w))
       }
     4 => {
-      let length = clip_b.untracked() - clip_a.untracked()
+      if want_play.untracked() {
+        set_playing(false)
+      }
+      let prev_a = clip_a.untracked()
+      let length = clip_b.untracked() - prev_a
       let start = clamp(clip_origin.v + (at - band_down_at.v), 0.0, span() - length)
       clip_a.set(start)
       clip_b.set(start + length)
       clip_moved.v = true
+      if start > prev_a {
+        clip_move_end.v = true
+      } else if start < prev_a {
+        clip_move_end.v = false
+      }
+      scrub_to(if clip_move_end.v { start + length } else { start })
     }
     _ => ()
   }}
@@ -628,17 +650,25 @@ fn band_drag(d : view::Drag, w : Double) -> Unit {
       let inside = clipping.untracked() && edge == 0 && at > a && at < b && move_held()
       clip_moved.v = false
       clip_origin.v = a
+      clip_move_end.v = false
       // Record press x manually (raw drag events update origin to current position).
       band_down_x.v = d.x
       band_down_at.v = at
       scrub_dragged.set(false)
-      grabbed.set(if edge != 0 { edge } else if inside { 4 } else { 3 })
+      let g = if edge != 0 { edge } else if inside { 4 } else { 3 }
+      grabbed.set(g)
       follow_latest.set(false)
-      if grabbed.untracked() == 3 {
+      if g == 3 {
         band_drag_x.set(Some((clamp(d.x, 0.0, w) * 4.0).round() / 4.0))
         seek_to(at)
       } else {
         band_drag_x.set(None)
+        if g == 1 || g == 2 {
+          if want_play.untracked() {
+            set_playing(false)
+          }
+          seek_to(if g == 1 { a } else { b })
+        }
       }
     }
     Moved => {
@@ -652,14 +682,17 @@ fn band_drag(d : view::Drag, w : Double) -> Unit {
     Up | Off => {
       let was = grabbed.untracked()
       let dragged = scrub_dragged.untracked()
+      let moved = clip_moved.v
       grabbed.set(0)
       band_drag_x.set(None)
       scrub_dragged.set(false)
       // Do not re-seek on simple click release (already sought on Down; re-seeking replays ~100 ms of audio).
-      if d.kind == view::DragIs::Up && ((was == 3 && dragged) || (was == 4 && !clip_moved.v)) {
+      if d.kind == view::DragIs::Up && ((was == 3 && dragged) || (was == 4 && !moved)) {
         seek_to(if was == 3 { snap_to_clip(at, w) } else { at })
-      } else if d.kind == view::DragIs::Up && (was == 1 || was == 2) && !clip_moved.v {
+      } else if (was == 1 || was == 2) && moved {
         seek_to(if was == 1 { clip_a.untracked() } else { clip_b.untracked() })
+      } else if was == 4 && moved {
+        seek_to(if clip_move_end.v { clip_b.untracked() } else { clip_a.untracked() })
       }
     }
   }}
