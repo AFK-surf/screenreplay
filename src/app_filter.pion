@@ -95,8 +95,7 @@ fn filter_dim_picture(w : Double, from : Double, len : Double, f : Array[String]
     return Option::None
   }
   let x_of = fn(at : Double) { clamp((at - from) / len * w, 0.0, w) }
-  let fill = StringBuilder()
-  let lines = StringBuilder()
+  let spans : Array[(Double, Double)] = []
   for p in pieces_now.get() {
     if p.2 != "" && f.contains(app_name(p.2)) {
       continue
@@ -104,18 +103,26 @@ fn filter_dim_picture(w : Double, from : Double, len : Double, f : Array[String]
     let a = x_of(p.0)
     let b = x_of(p.1)
     if b - a >= 1.0 {
-      fill.write_string(rect_d(a, 0.0, b - a, strip_h))
-      lines.write_string(hatch_d(a, b - a, strip_h))
+      let n = spans.length()
+      if n > 0 && a <= spans[n - 1].1 + 0.5 {
+        spans[n - 1] = (spans[n - 1].0, dmax(spans[n - 1].1, b))
+      } else {
+        spans.push((a, b))
+      }
     }
   }
-  Option::Some({
-    w: w,
-    h: strip_h,
-    layers: [
-      layer(fill.to_string(), tone(0x1B1C1FC0L, 0xF2F3F5C0L)),
-      layer(lines.to_string(), 0L, stroke=tone(0xFFFFFF10L, 0x00000012L), width=1.0),
-    ],
-  })}
+  if spans.is_empty() {
+    return Option::None
+  }
+  let fill_ink = tone(0x1B1C1FC0L, 0xF2F3F5C0L)
+  let line_ink = tone(0xFFFFFF10L, 0x00000012L)
+  let layers : Array[pixels::VectorPath] = []
+  for sp in spans {
+    let (a, b) = sp
+    layers.push(layer(rect_d(a, 0.0, b - a, strip_h), fill_ink))
+    layers.push(layer(hatch_d(a, b - a, strip_h), 0L, stroke=line_ink, width=1.0))
+  }
+  Option::Some({ w: w, h: strip_h, layers: layers })}
 
 fn front_words(ms : Double) -> String {
   if ms < 1000.0 {

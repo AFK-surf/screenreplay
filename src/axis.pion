@@ -153,7 +153,9 @@ fn seams_picture(w : Double, from : Double, len : Double, h : Double) -> Option[
     return Option::None
   }
   let vlen = signals::untracked(view_len)
-  let d = StringBuilder()
+  let ink = tone(0xFFFFFF24L, 0x00000024L)
+  let seam_d = rect_d(-0.5, 9.0, 1.0, h - 18.0)
+  let layers : Array[pixels::VectorPath] = []
   for i in 1..<a.ks.length() {
     let s = ax_start(a, i, vlen)
     let mid = s - a.g[i] * vlen / ax_ref / 2.0
@@ -161,13 +163,12 @@ fn seams_picture(w : Double, from : Double, len : Double, h : Double) -> Option[
       continue
     }
     let x = (mid - from) / len * w
-    d.write_string(rect_d(x - 0.5, 9.0, 1.0, h - 18.0))
+    layers.push({ ..layer(seam_d, ink), tx: x })
   }
-  let ds = d.to_string()
-  if ds == "" {
+  if layers.is_empty() {
     Option::None
   } else {
-    Option::Some({ w: w, h: h, layers: [layer(ds, tone(0xFFFFFF24L, 0x00000024L))] })
+    Option::Some({ w: w, h: h, layers: layers })
   }}
 
 fn filter_summary() -> String {

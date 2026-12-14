@@ -597,3 +597,63 @@ test "mp4_trak rejects truncated boxes and zero movie_scale safely" {
   assert_true(!hover_deck().with_audio, "hover_deck disables audio priming")
   assert_true(native().with_audio, "main native deck keeps audio priming")
 }
+
+test "4K 150% crop overlay avoids full-canvas vector atlas blowup and sparse timeline splits layers" {
+  test_reset_fixture()
+  clipping.set(true)
+  clip_kind.set(2)
+  region.set(Some((180.3, 120.7, 640.5, 360.5)))
+  region_selected.set(true)
+
+  let t = ui::Tester::new(fn(_) { () }, tree=fn(root) {
+    root.width(view::Live::Is(Some(2560.0))).height(view::Live::Is(Some(1440.0))) |> ignore
+    window_picker(root)
+  }, w=2560.0, h=1440.0, scale=1.5)
+  t.frame()
+  let (_, _, puts_region, _) = t.shape_stats()
+  assert_true(puts_region <= 16, "4K region crop should only upload tiny corner/bar tiles, got \{puts_region}")
+
+  // Dragging region across multiple positions reuses cached handle ShapeContents (near-zero new uploads).
+  region_grab.set(1)
+  for step in 1..=5 {
+    region.set(Some((180.0 + step.to_double() * 20.0, 120.0 + step.to_double() * 10.0, 640.0, 360.0)))
+    t.frame()
+  }
+  region_grab.set(0)
+  let (_, _, puts_after_drag, _) = t.shape_stats()
+  assert_true(puts_after_drag - puts_region <= 16, "dragging region should reuse cached handle geometry, delta \{puts_after_drag - puts_region}")
+
+  region.set(None)
+  region_selected.set(false)
+  clip_kind.set(1)
+  picked_hwnd.set(999L)
+  picked_name.set("Offscreen")
+  t.frame()
+  let (_, _, puts_offscreen, _) = t.shape_stats()
+  assert_eq_int(puts_offscreen, puts_after_drag, "off-screen full shade box adds zero vector atlas uploads")
+
+  picked_hwnd.set(101L)
+  t.frame()
+  let (_, _, puts_win, _) = t.shape_stats()
+  assert_eq_int(puts_win, puts_offscreen, "picked window native borders and shade add zero vector atlas uploads")
+  t.dispose()
+
+  // Sparse seams share one ShapeContent with per-seam tx offsets.
+  test_reset_fixture()
+  app_filter.set(["Code"])
+  let seams = seams_picture(3000.0, 0.0, ax_span(view_len()), strip_h)
+  match seams {
+    Option::Some(v) => {
+      assert_true(v.layers.length() >= 1, "seams emitted")
+      for l in v.layers {
+        assert_true(l.tx > 0.0, "each seam positioned via tx")
+      }
+    }
+    Option::None => assert_true(false, "expected seam layers")
+  }
+  let dim = filter_dim_picture(3000.0, 0.0, 90000.0, ["Code"])
+  match dim {
+    Option::Some(v) => assert_eq_int(v.layers.length(), 2, "one dimmed middle stretch yields 1 fill + 1 hatch layer")
+    Option::None => assert_true(false, "expected filter dim layers")
+  }
+}
