@@ -182,13 +182,14 @@ fn grounds_picture(w : Double, from : Double, len : Double) -> Option[pixels::Ve
     return Option::None
   }
   let x_of = fn(at : Double) { clamp((at - from) / len * w, 0.0, w) }
-  let fill = StringBuilder()
-  let hatches = StringBuilder()
-  let boxes = StringBuilder()
+  let layers : Array[pixels::VectorPath] = []
+  let fill_ink = c_s2()
+  let hatch_ink = tone(0xFFFFFF17L, 0x00000017L)
+  let box_ink = hair()
   for sp in drawn_spans(w, from, len) {
     let (a, b) = sp
     if b - a >= 2.0 {
-      fill.write_string(rect_d(a, 0.0, b - a - 1.0, strip_h))
+      layers.push(layer(rect_d(a, 0.0, b - a - 1.0, strip_h), fill_ink))
     }
   }
   for g in gaps_now.get() {
@@ -198,22 +199,9 @@ fn grounds_picture(w : Double, from : Double, len : Double) -> Option[pixels::Ve
     let a = x_of(g.0)
     let b = x_of(g.1)
     if b - a >= 2.0 {
-      hatches.write_string(hatch_d(a, b - a - 1.0, strip_h))
-      boxes.write_string(rect_d(a + 0.5, 0.5, b - a - 2.0, strip_h - 1.0))
+      layers.push(layer(hatch_d(a, b - a - 1.0, strip_h), 0L, stroke=hatch_ink, width=1.0))
+      layers.push(layer(rect_d(a + 0.5, 0.5, b - a - 2.0, strip_h - 1.0), 0L, stroke=box_ink, width=1.0))
     }
-  }
-  let layers : Array[pixels::VectorPath] = []
-  let fd = fill.to_string()
-  if fd != "" {
-    layers.push(layer(fd, c_s2()))
-  }
-  let hd = hatches.to_string()
-  if hd != "" {
-    layers.push(layer(hd, 0L, stroke=tone(0xFFFFFF17L, 0x00000017L), width=1.0))
-  }
-  let bd = boxes.to_string()
-  if bd != "" {
-    layers.push(layer(bd, 0L, stroke=hair(), width=1.0))
   }
   Option::Some({ w: w, h: strip_h, layers: layers })}
 

@@ -85,149 +85,261 @@ fn window_picker(pic : view::View) -> Unit {
       let to_view = fn(s : Snap, k : Double, r : (Double, Double, Double, Double)) {
         ((r.0 - s.sx) * k, (r.1 - s.sy) * k, r.2 * k, r.3 * k)
       }
-      o.box(fn(p) {
-        p
-        .width(view::Live::By(fn() { Some(w()) }))
-        .height(view::Live::By(fn() { Some(h()) }))
-        .picture(view::Live::By(fn() {
+      let snap_px = fn(v : view::View, x : Double) {
+        let sc = v.pixel_scale()
+        if sc > 0.0 { (x * sc).round() / sc } else { x }
+      }
+      let shade = 0x08090A99L
+      let shade_offscreen = fn(v : view::View) -> Bool {
+        if region_on() is Some(_) || picked_hwnd.get() == 0L {
+          return false
+        }
+        match picker_snap(v, w()) {
+          Option::Some((s, _)) => picked_rect(s) is None
+          Option::None => false
+        }
+      }
+      let shade_rects = fn(v : view::View) -> ((Double, Double, Double, Double), (Double, Double, Double, Double), (Double, Double, Double, Double), (Double, Double, Double, Double)) {
+        let z = (0.0, 0.0, 0.0, 0.0)
+        let width = w()
+        let height = h()
+        if width <= 0.0 || height <= 0.0 {
+          return (z, z, z, z)
+        }
+        let split = fn(r : (Double, Double, Double, Double)) {
+          let (rx, ry, rw, rh) = r
+          let x0 = clamp(snap_px(v, rx), 0.0, width)
+          let y0 = clamp(snap_px(v, ry), 0.0, height)
+          let x1 = clamp(snap_px(v, rx + rw), x0, width)
+          let y1 = clamp(snap_px(v, ry + rh), y0, height)
+          (
+            (0.0, 0.0, width, y0),
+            (0.0, y1, width, height - y1),
+            (0.0, y0, x0, y1 - y0),
+            (x1, y0, width - x1, y1 - y0),
+          )
+        }
+        match region_on() {
+          Option::Some(r) => {
+            let (sw, _) = rec_size()
+            let k = if sw > 0.0 { width / sw } else { 1.0 }
+            split((r.0 * k, r.1 * k, r.2 * k, r.3 * k))
+          }
+          Option::None =>
+            if picked_hwnd.get() != 0L {
+              match picker_snap(v, width) {
+                Option::Some((s, k)) =>
+                  match picked_rect(s) {
+                    Option::Some(r) => split(to_view(s, k, r))
+                    Option::None => (z, z, z, z)
+                  }
+                Option::None => (z, z, z, z)
+              }
+            } else {
+              (z, z, z, z)
+            }
+        }
+      }
+      let zrect = (0.0, 0.0, 0.0, 0.0)
+      let solid_box = fn(rect_of : (view::View) -> (Double, Double, Double, Double), fill : view::Live[Int64]) {
+        o.box(fn(slot) {
+          slot.over(view::Live::Is(true)).presses(view::Live::Is(false)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
+          slot.box(fn(b) {
+            let rect = signals::computed_by(fn(_) { rect_of(b) }, same=fn(a, b) { a == b })
+            b
+            .presses(view::Live::Is(false))
+            .laid_nowhere(view::Live::By(fn() {
+              let r = rect.get()
+              r.2 <= 0.0 || r.3 <= 0.0
+            }))
+            .offset(view::Live::By(fn() {
+              let r = rect.get()
+              (r.0, r.1)
+            }))
+            .width(view::Live::By(fn() { Some(dmax(0.0, rect.get().2)) }))
+            .height(view::Live::By(fn() { Some(dmax(0.0, rect.get().3)) }))
+            .ground(fill)
+            |> ignore
+          })
+          |> ignore
+        })
+        |> ignore
+      }
+      // Omit border edges flush with the picture boundary so they don't protrude as an outer rim.
+      let frame_boxes = fn(rect_of : (view::View) -> Option[(Double, Double, Double, Double)]) {
+        let white = 0xEDEEF0E6L
+        let edge_rect = fn(v : view::View, side : Int, outer : Bool) -> (Double, Double, Double, Double) {
+          guard rect_of(v) is Some((rx, ry, rw, rh)) else { return zrect }
           let width = w()
           let height = h()
-          let layers : Array[pixels::VectorPath] = []
-          // Omit border edges flush with the picture boundary so they don't protrude as an outer rim.
-          let frame = fn(r : (Double, Double, Double, Double), fill : Int64) {
-            let (rx, ry, rw, rh) = r
-            if fill != 0L {
-              layers.push(layer(rect_d(rx, ry, rw, rh), fill))
-            }
-            let top = ry > 0.5
-            let left = rx > 0.5
-            let right = rx + rw < width - 0.5
-            let bottom = ry + rh < height - 0.5
-            let side = fn(x : Double, y : Double, sw : Double, sh : Double, ink : Int64) {
-              layers.push(layer(rect_d(x, y, sw, sh), ink))
-            }
-            let white = 0xEDEEF0E6L
-            if top {
-              side(rx - 2.0, ry - 2.0, rw + 4.0, 1.0, over_picture_edge)
-              side(rx - 1.0, ry - 1.0, rw + 2.0, 2.0, white)
-            }
-            if bottom {
-              side(rx - 2.0, ry + rh + 1.0, rw + 4.0, 1.0, over_picture_edge)
-              side(rx - 1.0, ry + rh - 1.0, rw + 2.0, 2.0, white)
-            }
-            if left {
-              side(rx - 2.0, ry - 2.0, 1.0, rh + 4.0, over_picture_edge)
-              side(rx - 1.0, ry - 1.0, 2.0, rh + 2.0, white)
-            }
-            if right {
-              side(rx + rw + 1.0, ry - 2.0, 1.0, rh + 4.0, over_picture_edge)
-              side(rx + rw - 1.0, ry - 1.0, 2.0, rh + 2.0, white)
-            }
+          match side {
+            0 => if ry > 0.5 { if outer { (rx - 2.0, ry - 2.0, rw + 4.0, 1.0) } else { (rx - 1.0, ry - 1.0, rw + 2.0, 2.0) } } else { zrect }
+            1 => if ry + rh < height - 0.5 { if outer { (rx - 2.0, ry + rh + 1.0, rw + 4.0, 1.0) } else { (rx - 1.0, ry + rh - 1.0, rw + 2.0, 2.0) } } else { zrect }
+            2 => if rx > 0.5 { if outer { (rx - 2.0, ry - 2.0, 1.0, rh + 4.0) } else { (rx - 1.0, ry - 1.0, 2.0, rh + 2.0) } } else { zrect }
+            _ => if rx + rw < width - 0.5 { if outer { (rx + rw + 1.0, ry - 2.0, 1.0, rh + 4.0) } else { (rx + rw - 1.0, ry - 1.0, 2.0, rh + 2.0) } } else { zrect }
           }
-          let shade = 0x08090A99L
-          // Single opposite-wound cutout path (4 separate rects leave subpixel AA light seams at 150% DPI).
-          let shade_round = fn(r : (Double, Double, Double, Double)) {
-            let (rx, ry, rw, rh) = r
-            let x0 = clamp(rx, 0.0, width)
-            let y0 = clamp(ry, 0.0, height)
-            let x1 = clamp(rx + rw, x0, width)
-            let y1 = clamp(ry + rh, y0, height)
-            let hole = "M\{x0} \{y0}V\{y1}H\{x1}V\{y0}Z"
-            layers.push(layer(rect_d(0.0, 0.0, width, height) + hole, shade))
+        }
+        for side in 0..<4 {
+          solid_box(fn(v) { edge_rect(v, side, true) }, view::Live::Is(over_picture_edge))
+          solid_box(fn(v) { edge_rect(v, side, false) }, view::Live::Is(white))
+        }
+      }
+      let region_view = fn() -> Option[(Double, Double, Double, Double)] {
+        match region_on() {
+          Option::Some(r) => {
+            let width = w()
+            let (sw, _) = rec_size()
+            let k = if sw > 0.0 { width / sw } else { 1.0 }
+            Option::Some((r.0 * k, r.1 * k, r.2 * k, r.3 * k))
           }
-          let snap = picker_snap(p, width)
-          match region_on() {
-            Option::Some(r) => {
-              let (sw, _) = rec_size()
-              let k = if sw > 0.0 { width / sw } else { 1.0 }
-              let v = (r.0 * k, r.1 * k, r.2 * k, r.3 * k)
-              let (rx, ry, rw, rh) = v
-              shade_round(v)
-              if region_grab.get() != 0 {
-                let third = 0xFFFFFF47L
-                for i in 1..<3 {
-                  let f = i.to_double() / 3.0
-                  layers.push(layer(rect_d(rx + rw * f - 0.5, ry, 1.0, rh), third))
-                  layers.push(layer(rect_d(rx, ry + rh * f - 0.5, rw, 1.0), third))
-                }
-              }
-              let line = 0xEDEEF0E6L
-              let white = 0xEDEEF0FFL
-              let rim = 0x00000073L
-              if ry > 0.5 {
-                layers.push(layer(rect_d(rx - 1.0, ry - 1.0, rw + 2.0, 1.0), line))
-              }
-              if ry + rh < height - 0.5 {
-                layers.push(layer(rect_d(rx - 1.0, ry + rh, rw + 2.0, 1.0), line))
-              }
-              if rx > 0.5 {
-                layers.push(layer(rect_d(rx - 1.0, ry, 1.0, rh), line))
-              }
-              if rx + rw < width - 0.5 {
-                layers.push(layer(rect_d(rx + rw, ry, 1.0, rh), line))
-              }
-              let mark = fn(d : String) {
-                layers.push(layer(d, 0L, stroke=rim, width=2.0))
-                layers.push(layer(d, white))
-              }
-              let (arm, thick) = (12.0, 3.0)
-              for hx in [-1, 1] {
-                for hy in [-1, 1] {
-                  let sx = hx.to_double()
-                  let sy = hy.to_double()
-                  let ex = if hx < 0 { rx } else { rx + rw }
-                  let ey = if hy < 0 { ry } else { ry + rh }
-                  let px = clamp(ex + sx * thick, 0.0, width)
-                  let py = clamp(ey + sy * thick, 0.0, height)
-                  let ax = px - sx * arm
-                  let ay = py - sy * arm
-                  let ix = px - sx * thick
-                  let iy = py - sy * thick
-                  mark("M\{px} \{py}H\{ax}V\{iy}H\{ix}V\{ay}H\{px}Z")
-                }
-              }
-              if region_selected.get() || region_grab.get() != 0 {
-                let (bar, half) = (16.0, 8.0)
-                let mx = rx + rw / 2.0
-                let my = ry + rh / 2.0
-                mark(rect_d(mx - half, clamp(ry - 2.0, 0.0, height - thick), bar, thick))
-                mark(rect_d(mx - half, clamp(ry + rh - 1.0, 0.0, height - thick), bar, thick))
-                mark(rect_d(clamp(rx - 2.0, 0.0, width - thick), my - half, thick, bar))
-                mark(rect_d(clamp(rx + rw - 1.0, 0.0, width - thick), my - half, thick, bar))
-              }
+          Option::None => Option::None
+        }
+      }
+      let picked_view = fn(v : view::View) -> Option[(Double, Double, Double, Double)] {
+        if region_on() is Some(_) || picked_hwnd.get() == 0L {
+          return Option::None
+        }
+        match picker_snap(v, w()) {
+          Option::Some((s, k)) =>
+            match picked_rect(s) {
+              Option::Some(r) => Option::Some(to_view(s, k, r))
+              Option::None => Option::None
             }
-            Option::None =>
-              if picked_hwnd.get() != 0L {
-                match snap {
-                  Option::Some((s, k)) =>
-                    match picked_rect(s) {
-                      Option::Some(r) => {
-                        let v = to_view(s, k, r)
-                        shade_round(v)
-                        frame(v, 0L)
-                      }
-                      Option::None => layers.push(layer(rect_d(0.0, 0.0, width, height), shade))
-                    }
-                  Option::None => ()
-                }
-              }
+          Option::None => Option::None
+        }
+      }
+      let hover_view = fn(v : view::View) -> Option[(Double, Double, Double, Double)] {
+        let width = w()
+        match (picker_snap(v, width), hover_window(v, width)) {
+          (Some((s, k)), Some(u)) if u.hwnd != picked_hwnd.get() =>
+            match intersect((u.x, u.y, u.w, u.h), (s.sx, s.sy, s.sw, s.sh)) {
+              Option::Some(r) => Option::Some(to_view(s, k, r))
+              Option::None => Option::None
+            }
+          _ => Option::None
+        }
+      }
+      solid_box(fn(v) { if shade_offscreen(v) { (0.0, 0.0, w(), h()) } else { zrect } }, view::Live::Is(shade))
+      solid_box(fn(v) { shade_rects(v).0 }, view::Live::Is(shade))
+      solid_box(fn(v) { shade_rects(v).1 }, view::Live::Is(shade))
+      solid_box(fn(v) { shade_rects(v).2 }, view::Live::Is(shade))
+      solid_box(fn(v) { shade_rects(v).3 }, view::Live::Is(shade))
+      // Region rule-of-thirds guides & 1pt border lines (native boxes avoid tiling 4K edges into glyph atlas).
+      let third = 0xFFFFFF47L
+      let region_line = 0xEDEEF0E6L
+      for i in 1..<3 {
+        let f = i.to_double() / 3.0
+        solid_box(fn(_) {
+          if region_grab.get() == 0 { return zrect }
+          match region_view() {
+            Option::Some((rx, ry, rw, rh)) => (rx + rw * f - 0.5, ry, 1.0, rh)
+            Option::None => zrect
           }
-          match (snap, hover_window(p, width)) {
-            (Some((s, k)), Some(u)) if u.hwnd != picked_hwnd.get() =>
-              match intersect((u.x, u.y, u.w, u.h), (s.sx, s.sy, s.sw, s.sh)) {
-                Option::Some(r) => frame(to_view(s, k, r), ui_accent_faint())
-                Option::None => ()
-              }
-            _ => ()
+        }, view::Live::Is(third))
+        solid_box(fn(_) {
+          if region_grab.get() == 0 { return zrect }
+          match region_view() {
+            Option::Some((rx, ry, rw, rh)) => (rx, ry + rh * f - 0.5, rw, 1.0)
+            Option::None => zrect
           }
-          if layers.is_empty() {
-            return None
-          }
-          Some({ w: width, h: height, layers: layers })
-        }))
+        }, view::Live::Is(third))
+      }
+      solid_box(fn(_) {
+        match region_view() {
+          Option::Some((rx, ry, rw, _)) if ry > 0.5 => (rx - 1.0, ry - 1.0, rw + 2.0, 1.0)
+          _ => zrect
+        }
+      }, view::Live::Is(region_line))
+      solid_box(fn(_) {
+        match region_view() {
+          Option::Some((rx, ry, rw, rh)) if ry + rh < h() - 0.5 => (rx - 1.0, ry + rh, rw + 2.0, 1.0)
+          _ => zrect
+        }
+      }, view::Live::Is(region_line))
+      solid_box(fn(_) {
+        match region_view() {
+          Option::Some((rx, ry, _, rh)) if rx > 0.5 => (rx - 1.0, ry, 1.0, rh)
+          _ => zrect
+        }
+      }, view::Live::Is(region_line))
+      solid_box(fn(_) {
+        match region_view() {
+          Option::Some((rx, ry, rw, rh)) if rx + rw < w() - 0.5 => (rx + rw, ry, 1.0, rh)
+          _ => zrect
+        }
+      }, view::Live::Is(region_line))
+      frame_boxes(picked_view)
+      solid_box(fn(v) { hover_view(v).unwrap_or(zrect) }, view::Live::By(ui_accent_faint))
+      frame_boxes(hover_view)
+      let white_mark = 0xEDEEF0FFL
+      let rim = 0x00000073L
+      let handle_box = fn(vw : Double, vh : Double, d : String, pos_of : () -> Option[(Double, Double)]) {
+        let vec = Some(pixels::Vector::{
+          w: vw,
+          h: vh,
+          layers: [layer(d, 0L, stroke=rim, width=2.0), layer(d, white_mark)],
+        })
+        o.box(fn(slot) {
+          slot.over(view::Live::Is(true)).presses(view::Live::Is(false)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
+          slot.box(fn(b) {
+            let pos = signals::computed_by(fn(_) { pos_of() }, same=fn(a, b) { a == b })
+            b
+            .presses(view::Live::Is(false))
+            .laid_nowhere(view::Live::By(fn() { pos.get() is None }))
+            .offset(view::Live::By(fn() { pos.get().unwrap_or((0.0, 0.0)) }))
+            .width(view::Live::Is(Some(vw)))
+            .height(view::Live::Is(Some(vh)))
+            .picture(view::Live::Is(vec))
+            |> ignore
+          })
+          |> ignore
+        })
         |> ignore
+      }
+      let (arm, thick) = (12.0, 3.0)
+      for hx in [-1, 1] {
+        for hy in [-1, 1] {
+          let sx = hx.to_double()
+          let sy = hy.to_double()
+          let ox = if hx < 0 { 1.0 } else { arm + 1.0 }
+          let oy = if hy < 0 { 1.0 } else { arm + 1.0 }
+          let d = "M\{ox} \{oy}H\{ox - sx * arm}V\{oy - sy * thick}H\{ox - sx * thick}V\{oy - sy * arm}H\{ox}Z"
+          handle_box(arm + 2.0, arm + 2.0, d, fn() {
+            guard region_view() is Option::Some((rx, ry, rw, rh)) else { return Option::None }
+            let ex = if hx < 0 { rx } else { rx + rw }
+            let ey = if hy < 0 { ry } else { ry + rh }
+            let px = clamp(ex + sx * thick, 0.0, w())
+            let py = clamp(ey + sy * thick, 0.0, h())
+            let bx = (if hx < 0 { px } else { px - arm }) - 1.0
+            let by = (if hy < 0 { py } else { py - arm }) - 1.0
+            Option::Some((bx, by))
+          })
+        }
+      }
+      let (bar, half) = (16.0, 8.0)
+      let hbar = rect_d(1.0, 1.0, bar, thick)
+      let vbar = rect_d(1.0, 1.0, thick, bar)
+      let mid_active = fn() { region_selected.get() || region_grab.get() != 0 }
+      handle_box(bar + 2.0, thick + 2.0, hbar, fn() {
+        if !mid_active() { return Option::None }
+        guard region_view() is Option::Some((rx, ry, rw, _)) else { return Option::None }
+        Option::Some((rx + rw / 2.0 - half - 1.0, clamp(ry - 2.0, 0.0, h() - thick) - 1.0))
       })
-      |> ignore
+      handle_box(bar + 2.0, thick + 2.0, hbar, fn() {
+        if !mid_active() { return Option::None }
+        guard region_view() is Option::Some((rx, ry, rw, rh)) else { return Option::None }
+        Option::Some((rx + rw / 2.0 - half - 1.0, clamp(ry + rh - 1.0, 0.0, h() - thick) - 1.0))
+      })
+      handle_box(thick + 2.0, bar + 2.0, vbar, fn() {
+        if !mid_active() { return Option::None }
+        guard region_view() is Option::Some((rx, ry, _, rh)) else { return Option::None }
+        Option::Some((clamp(rx - 2.0, 0.0, w() - thick) - 1.0, ry + rh / 2.0 - half - 1.0))
+      })
+      handle_box(thick + 2.0, bar + 2.0, vbar, fn() {
+        if !mid_active() { return Option::None }
+        guard region_view() is Option::Some((rx, ry, rw, rh)) else { return Option::None }
+        Option::Some((clamp(rx + rw - 1.0, 0.0, w() - thick) - 1.0, ry + rh / 2.0 - half - 1.0))
+      })
       let tag = fn(v : view::View) -> Option[(Double, Double, String, String)] {
         guard picker_snap(v, w()) is Some((s, k)) else { return None }
         match hover_window(v, w()) {
