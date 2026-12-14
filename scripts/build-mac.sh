@@ -109,7 +109,7 @@ PID_VIEWER=$!
   swift build -c "$SWIFT_CFG" --package-path "$ROOT/mac"
   if [ "$RUN_TESTS" = "1" ]; then
     echo "build-mac.sh: running macOS Swift tests..."
-    swift test --package-path "$ROOT/mac"
+    swift test -c "$SWIFT_CFG" --disable-testable-imports --package-path "$ROOT/mac"
   fi
 ) &
 PID_SWIFT=$!

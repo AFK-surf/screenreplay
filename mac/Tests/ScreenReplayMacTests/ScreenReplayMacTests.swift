@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import ScreenReplayKit
+import ScreenReplayKit
 
 final class ScreenReplayMacTests: XCTestCase {
   private func makeTempDir(_ prefix: String) throws -> String {
