@@ -43,16 +43,26 @@ internal sealed unsafe class VideoEncoder : IDisposable
         this.mft = mft;
         Settings = settings;
         var unknown = mft.NativePointer;
-        Native.Check(Marshal.QueryInterface(unknown, in IID_IMFMediaEventGenerator, out events), "IMFMediaEventGenerator");
-        Marshal.QueryInterface(unknown, in Native.IID_ICodecAPI, out codecApi);
-        // IMFTransform::GetOutputStreamInfo (7): MFT_OUTPUT_STREAM_INFO { flags, size, alignment }
-        var info = stackalloc uint[3];
-        Native.Check(((delegate* unmanaged[Stdcall]<IntPtr, uint, uint*, int>)(*(IntPtr**)unknown)[7])(unknown, 0, info), "GetOutputStreamInfo");
-        // MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES
-        providesSamples = (info[0] & 0x300) != 0;
-        outputSize = (int)Math.Max(info[1], 1u << 20);
-        outputType = mft.GetOutputCurrentType(0);
-        pump = new Thread(Pump) { IsBackground = true, Name = "recorder encoder", Priority = ThreadPriority.AboveNormal };
+        try
+        {
+            Native.Check(Marshal.QueryInterface(unknown, in IID_IMFMediaEventGenerator, out events), "IMFMediaEventGenerator");
+            Marshal.QueryInterface(unknown, in Native.IID_ICodecAPI, out codecApi);
+            var info = stackalloc uint[3];
+            Native.Check(((delegate* unmanaged[Stdcall]<IntPtr, uint, uint*, int>)(*(IntPtr**)unknown)[7])(unknown, 0, info), "GetOutputStreamInfo");
+            providesSamples = (info[0] & 0x300) != 0;
+            outputSize = (int)Math.Max(info[1], 1u << 20);
+            outputType = mft.GetOutputCurrentType(0);
+            pump = new Thread(Pump) { IsBackground = true, Name = "recorder encoder", Priority = ThreadPriority.AboveNormal };
+        }
+        catch
+        {
+            outputType?.Dispose();
+            Native.Release(codecApi);
+            codecApi = IntPtr.Zero;
+            Native.Release(events);
+            events = IntPtr.Zero;
+            throw;
+        }
     }
 
     public static VideoEncoder Create(Gpu gpu, EncodeSettings settings)
@@ -66,6 +76,7 @@ internal sealed unsafe class VideoEncoder : IDisposable
             {
                 var candidate = candidates[i]!;
                 IMFTransform? mft = null;
+                VideoEncoder? encoder = null;
                 try
                 {
                     mft = candidate.ActivateObject<IMFTransform>();
@@ -76,7 +87,7 @@ internal sealed unsafe class VideoEncoder : IDisposable
 
                     mft.ProcessMessage(TMessageType.MessageSetD3DManager, (nuint)gpu.Manager.NativePointer);
                     Configure(mft, settings);
-                    var encoder = new VideoEncoder(candidate, mft, settings);
+                    encoder = new VideoEncoder(candidate, mft, settings);
                     candidates[i] = null;
                     mft.ProcessMessage(TMessageType.MessageNotifyBeginStreaming, 0);
                     mft.ProcessMessage(TMessageType.MessageNotifyStartOfStream, 0);
@@ -87,16 +98,16 @@ internal sealed unsafe class VideoEncoder : IDisposable
                 {
                     last = ex;
                     candidates[i] = null;
-                    try
+                    if (encoder is not null)
                     {
-                        candidate.ShutdownObject();
+                        encoder.ReleaseInitResources();
                     }
-                    catch (Exception)
+                    else
                     {
+                        try { candidate.ShutdownObject(); } catch (Exception) { }
+                        mft?.Dispose();
+                        candidate.Dispose();
                     }
-
-                    mft?.Dispose();
-                    candidate.Dispose();
                 }
             }
         }
@@ -109,6 +120,19 @@ internal sealed unsafe class VideoEncoder : IDisposable
         }
 
         throw new NoEncoderException((settings.Hevc ? "no HEVC" : "no H.264") + " hardware encoder could be made" + (last is null ? "" : ": " + last.Message), last?.HResult ?? unchecked((int)0xC00D5212), candidates.Count == 0);
+    }
+
+    private void ReleaseInitResources()
+    {
+        disposed = true;
+        outputType.Dispose();
+        Native.Release(codecApi);
+        Native.Release(events);
+        try { activate.ShutdownObject(); } catch (Exception) { }
+        mft.Dispose();
+        activate.Dispose();
+        needInput.Dispose();
+        drained.Dispose();
     }
 
     private static List<IMFActivate?> Candidates(Gpu gpu, bool hevc)
@@ -444,7 +468,15 @@ internal sealed unsafe class VideoEncoder : IDisposable
                 return;
             }
 
-            Native.Check(hr, "the encoder's ProcessOutput");
+            try
+            {
+                Native.Check(hr, "the encoder's ProcessOutput");
+            }
+            catch
+            {
+                own?.Dispose();
+                throw;
+            }
             using var sample = providesSamples ? new IMFSample(made) : own!;
             Route(sample);
             return;

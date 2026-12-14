@@ -10,6 +10,7 @@ on:
       - 'native/**'
       - 'assets/svg/icon-rec.svg'
       - 'site/img/icon.png'
+      - 'config/analytics.json'
       - 'pion.toml'
       - 'pion.lock'
       - 'scripts/build-mac.sh'
@@ -23,6 +24,7 @@ on:
       - 'native/**'
       - 'assets/svg/icon-rec.svg'
       - 'site/img/icon.png'
+      - 'config/analytics.json'
       - 'pion.toml'
       - 'pion.lock'
       - 'scripts/build-mac.sh'
@@ -175,7 +177,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: screenreplay/mac/.build
-          key: swiftpm-macos-arm64-${{ hashFiles('screenreplay/mac/Package.swift', 'screenreplay/mac/Package.resolved', 'screenreplay/mac/Sources/**', 'screenreplay/mac/vendor/**') }}
+          key: swiftpm-macos-arm64-${{ hashFiles('screenreplay/mac/Package.swift', 'screenreplay/mac/Package.resolved', 'screenreplay/mac/Sources/**', 'screenreplay/mac/Tests/**', 'screenreplay/mac/vendor/**') }}
           restore-keys: |
             swiftpm-macos-arm64-
 
@@ -199,7 +201,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: screenreplay/mac/.build
-          key: swiftpm-macos-arm64-${{ hashFiles('screenreplay/mac/Package.swift', 'screenreplay/mac/Package.resolved', 'screenreplay/mac/Sources/**', 'screenreplay/mac/vendor/**') }}
+          key: swiftpm-macos-arm64-${{ hashFiles('screenreplay/mac/Package.swift', 'screenreplay/mac/Package.resolved', 'screenreplay/mac/Sources/**', 'screenreplay/mac/Tests/**', 'screenreplay/mac/vendor/**') }}
 
       # (signing in steps of its own, so that only Apple's notary wait has the release run's longer limit: AFK-surf/pion
       # docs/ci-template.md, "Release Exception"; scripts/sign-mac.sh says what each does)

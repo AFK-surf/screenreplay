@@ -36,18 +36,18 @@ internal sealed class Updater : IDisposable
     private readonly int installKind;
     private readonly HttpClient http;
 
-    private string state = "unasked";
-    private string foundVersion = "";
-    private string foundSha = "";
-    private bool byHand;
+    private volatile string state = "unasked";
+    private volatile string foundVersion = "";
+    private volatile string foundSha = "";
+    private volatile bool byHand;
     private int percent = -1;
-    private string errorCode = "";
+    private volatile string errorCode = "";
     private long lastCheckedEpoch;
     private DateTimeOffset lastTried = DateTimeOffset.MinValue;
     private DateTimeOffset readyAt = DateTimeOffset.MinValue;
     private bool readyNoted;
-    private bool askedByUser;
-    private string downloadedFile = "";
+    private volatile bool askedByUser;
+    private volatile string downloadedFile = "";
     private int busy;
     private bool disposed;
 
@@ -245,6 +245,7 @@ internal sealed class Updater : IDisposable
     private async Task CheckAsync(bool userAsked)
     {
         if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) return;
+        var handedOn = false;
         try
         {
             if (state == "ready") return;
@@ -303,6 +304,7 @@ internal sealed class Updater : IDisposable
 
             if (!userAsked && !byHand)
             {
+                handedOn = true;
                 Interlocked.Exchange(ref busy, 0);
                 await DownloadAsync().ConfigureAwait(false);
                 return;
@@ -315,7 +317,10 @@ internal sealed class Updater : IDisposable
         }
         finally
         {
-            Interlocked.Exchange(ref busy, 0);
+            if (!handedOn)
+            {
+                Interlocked.Exchange(ref busy, 0);
+            }
         }
     }
 
@@ -400,17 +405,11 @@ internal sealed class Updater : IDisposable
             log($"update: {ver} verified and ready at {dest}");
             WriteState();
 
-            // (let go here, once, before the install takes it: let go again in `finally`, it was cleared under an
-            // install already started, and another could begin beside it)
             handedOn = true;
             Interlocked.Exchange(ref busy, 0);
             if (askedByUser)
             {
                 InstallNow();
-            }
-            else
-            {
-                TryInstallWhenIdle();
             }
         }
         catch (Exception ex)

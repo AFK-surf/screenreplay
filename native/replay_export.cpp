@@ -1850,7 +1850,7 @@ void estimate_loop() {
 
 }
 
-void rp_export_at_exit(void);
+static void rp_export_at_exit(void);
 
 static void exit_registered() {
   static bool registered = false;
@@ -1939,7 +1939,7 @@ extern "C" void rp_gif_estimate_start(const uint8_t *plan, int64_t plan_len, int
 // Estimated bytes, -1 while running, -2 unavailable.
 extern "C" double rp_gif_estimate(void) { return estimated.load(); }
 
-void rp_export_at_exit(void) {
+static void rp_export_at_exit(void) {
   cancel.store(true);
   {
     std::lock_guard<std::mutex> lock(estimate_mu);

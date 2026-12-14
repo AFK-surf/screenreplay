@@ -129,7 +129,6 @@ bool read_thumb(const std::wstring &file, int64_t off, uint32_t len, std::vector
 }
 int64_t prefer_clock = 0;
 bool started = false;
-std::atomic<int> made{0};
 // Leaked D3D11 devices from hung decoders; fall back to CPU indexing once kAbandonedMost is reached.
 std::atomic<int> abandoned{0};
 const int kAbandonedMost = 3;
@@ -900,7 +899,6 @@ void worker() {
       forget_open(gone);
       DeleteFileW(gone.c_str());
     }
-    made++;
   }
 }
 
@@ -1017,5 +1015,3 @@ extern "C" rp_buf_t rp_idx_jpeg(const uint8_t *path, int64_t path_len, double ms
 }
 
 extern "C" int32_t rp_idx_pending(void) { return pending_n.load(); }
-
-extern "C" int32_t rp_idx_made(void) { return made.load(); }

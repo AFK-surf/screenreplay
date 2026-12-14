@@ -97,6 +97,10 @@ public final class Channel: @unchecked Sendable {
     return nil
   }
 
+  public func shutdownFD() {
+    shutdown(fd, SHUT_RDWR)
+  }
+
   public func closeFD() {
     shutdown(fd, SHUT_RDWR)
     close(fd)

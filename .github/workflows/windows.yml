@@ -17,6 +17,7 @@ on:
       - 'scripts/check-no-moonbit-bridge.sh'
       - 'packaging/pack-setup.ps1'
       - 'packaging/ScreenReplay.iss'
+      - 'packaging/ChineseSimplified.isl'
       - '.github/workflows/windows.yml'
   pull_request:
     paths:
@@ -32,6 +33,7 @@ on:
       - 'scripts/check-no-moonbit-bridge.sh'
       - 'packaging/pack-setup.ps1'
       - 'packaging/ScreenReplay.iss'
+      - 'packaging/ChineseSimplified.isl'
       - '.github/workflows/windows.yml'
 permissions:
   contents: read
@@ -118,7 +120,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.nuget/packages
-          key: nuget-win-x64-${{ hashFiles('screenreplay/recorder/ReplayRecorder.csproj') }}
+          key: nuget-win-x64-${{ hashFiles('screenreplay/recorder/ReplayRecorder.csproj', 'screenreplay/recording/Replay.Recording.csproj') }}
           restore-keys: |
             nuget-win-x64-
 
@@ -215,7 +217,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.nuget/packages
-          key: nuget-win-x64-${{ hashFiles('screenreplay/recorder/ReplayRecorder.csproj') }}
+          key: nuget-win-x64-${{ hashFiles('screenreplay/recorder/ReplayRecorder.csproj', 'screenreplay/recording/Replay.Recording.csproj') }}
 
       # (heavy caches are saved from main pushes only, and only from a build that succeeded: pull requests reuse main's
       # warm caches instead of writing their own copies that evict main's, and a failed build's half-made cache none)

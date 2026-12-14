@@ -452,11 +452,6 @@ static void on_stream_grabbed(void *, const unsigned char *rows, int w, int h, i
   }
 }
 
-extern "C" rp_buf_t rp_thumb(const uint8_t *path, int64_t path_len, double ms, int32_t max_w, int32_t max_h) {
-  std::vector<uint8_t> bmp = thumb_bmp_sync(rp_str(path, path_len), ms, max_w, max_h, 0, 0, 0, 0);
-  return rp_bytes_from(bmp.data(), bmp.size());
-}
-
 extern "C" void rp_thumb_release(void) {
   {
     std::lock_guard<std::mutex> dl(g_decoded_cache->mu);
@@ -480,12 +475,6 @@ extern "C" rp_buf_t rp_clip_thumb(const uint8_t *path, int64_t path_len, const u
 extern "C" rp_buf_t rp_crop_thumb(const uint8_t *path, int64_t path_len, const uint8_t *identity, int64_t identity_len,
                                   double ms, int32_t cx, int32_t cy, int32_t cw, int32_t ch) {
   return rp_thumb_job(rp_str(path, path_len), rp_str(identity, identity_len), ms, 480, 270, cx, cy, cw, ch);
-}
-
-extern "C" int32_t rp_concat(const uint8_t *plan, int64_t plan_len, const uint8_t *output, int64_t output_len) {
-  g_join_permille.store(0);
-  g_join_stop.store(false);
-  return run_passthrough_concat(rp_str(plan, plan_len), rp_str(output, output_len));
 }
 
 extern "C" int32_t rp_concat_start(const uint8_t *plan, int64_t plan_len, const uint8_t *output, int64_t output_len) {

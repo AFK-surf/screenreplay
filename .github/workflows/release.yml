@@ -24,8 +24,14 @@ jobs:
         run: |
           app=$(sed -n 's/^let app_version : String = "\(.*\)"$/\1/p' src/about.pion)
           rec=$(sed -n 's/.*const string AppVersion = "\(.*\)";.*/\1/p' recorder/Updater.cs)
-          if [ "v$app" != "$GITHUB_REF_NAME" ] || [ "$rec" != "$app" ]; then
-            echo "::error::tag $GITHUB_REF_NAME, app_version $app (src/about.pion) and AppVersion $rec (recorder/Updater.cs) are not one version"
+          mac=$(sed -n 's/.*isPlainVersion(v) ? v : "\(.*\)"/\1/p' mac/Sources/ScreenReplayKit/Updater.swift)
+          toml=$(awk '/^version = / { gsub(/"/, "", $3); print $3; exit }' pion.toml)
+          rc=$(sed -n 's/.*VALUE "FileVersion", "\(.*\)\.0"/\1/p' assets/replay.rc)
+          setup=$(sed -n 's/.*\[string\]\$Version = "\(.*\)".*/\1/p' packaging/pack-setup.ps1)
+          msix=$(sed -n 's/.*\[string\]\$Version = "\(.*\)\.0".*/\1/p' packaging/pack-msix.ps1)
+          if [ "v$app" != "$GITHUB_REF_NAME" ] || [ "$rec" != "$app" ] || [ "$mac" != "$app" ] || \
+             [ "$toml" != "$app" ] || [ "$rc" != "$app" ] || [ "$setup" != "$app" ] || [ "$msix" != "$app" ]; then
+            echo "::error::version mismatch: tag=$GITHUB_REF_NAME about=$app recorder=$rec mac=$mac pion.toml=$toml replay.rc=$rc pack-setup=$setup pack-msix=$msix"
             exit 1
           fi
 

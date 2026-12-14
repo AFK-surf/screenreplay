@@ -68,6 +68,8 @@ public final class WindowTracker: @unchecked Sendable {
 
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
+        let stillActive = self.queue.sync { self.active }
+        guard stillActive else { return }
         self.workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
           forName: NSWorkspace.didActivateApplicationNotification,
           object: nil,
@@ -87,11 +89,10 @@ public final class WindowTracker: @unchecked Sendable {
       timer?.cancel()
       timer = nil
     }
-    if let obs = workspaceObserver {
-      DispatchQueue.main.async {
-        NSWorkspace.shared.notificationCenter.removeObserver(obs)
-      }
-      workspaceObserver = nil
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let obs = self.workspaceObserver else { return }
+      NSWorkspace.shared.notificationCenter.removeObserver(obs)
+      self.workspaceObserver = nil
     }
   }
 

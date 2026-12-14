@@ -186,20 +186,28 @@ public sealed class ScreenRecorder : IAsyncDisposable
             first = MakeWriter(size, false);
         }
 
-        ActualCodec = first.Settings.Hevc ? "HEVC" : "H264";
-        ActualBitrate = first.Settings.Bitrate;
-        encode = first.Settings;
-        converter = new FrameConverter(gpu, size.Width, size.Height, options.FrameRate);
         try
         {
-            thumbnailer = new Thumbnailer(gpu, size.Width, size.Height, options.FrameRate);
-        }
-        catch (Exception ex)
-        {
-            Report("warning", "thumbnails.unavailable", ex.Message);
-        }
+            ActualCodec = first.Settings.Hevc ? "HEVC" : "H264";
+            ActualBitrate = first.Settings.Bitrate;
+            encode = first.Settings;
+            converter = new FrameConverter(gpu, size.Width, size.Height, options.FrameRate);
+            try
+            {
+                thumbnailer = new Thumbnailer(gpu, size.Width, size.Height, options.FrameRate);
+            }
+            catch (Exception ex)
+            {
+                Report("warning", "thumbnails.unavailable", ex.Message);
+            }
 
-        allocator = MakeAllocator(gpu, size);
+            allocator = MakeAllocator(gpu, size);
+        }
+        catch
+        {
+            first.Abort();
+            throw;
+        }
 
         stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         IsRunning = true;
@@ -924,7 +932,7 @@ public sealed class ScreenRecorder : IAsyncDisposable
     {
         var mmcssTask = 0u;
         var mmcss = Native.AvSetMmThreadCharacteristics("Audio", ref mmcssTask);
-        Native.CoInitializeEx(IntPtr.Zero, 0);
+        var coHr = Native.CoInitializeEx(IntPtr.Zero, 0);
         var kinds = new List<AudioKind>();
         if (Target!.IsWindow)
         {
@@ -1035,6 +1043,11 @@ public sealed class ScreenRecorder : IAsyncDisposable
             foreach (var source in sources)
             {
                 source?.Dispose();
+            }
+
+            if (coHr >= 0)
+            {
+                Native.CoUninitialize();
             }
 
             if (mmcss != IntPtr.Zero)

@@ -23,6 +23,7 @@ public enum ClipJoiner {
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
 
     let sem = DispatchSemaphore(value: 0)
+    let boxLock = NSLock()
     var succeeded = false
 
     Task {
@@ -83,7 +84,7 @@ public enum ClipJoiner {
         if exportSession.status == .completed {
           try? FileManager.default.removeItem(atPath: outputPath)
           try FileManager.default.moveItem(atPath: partialPath, toPath: outputPath)
-          succeeded = true
+          boxLock.withLock { succeeded = true }
         } else {
           try? FileManager.default.removeItem(atPath: partialPath)
         }
@@ -93,6 +94,6 @@ public enum ClipJoiner {
     }
 
     _ = sem.wait(timeout: .now() + 30.0)
-    return succeeded
+    return boxLock.withLock { succeeded }
   }
 }

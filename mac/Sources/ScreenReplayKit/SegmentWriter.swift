@@ -387,16 +387,6 @@ public final class SegmentWriter: @unchecked Sendable {
 
       let basePath = (folderCopy as NSString).appendingPathComponent(finalStem)
       let mp4Path = basePath + ".mp4"
-      if hasAudio {
-        try? Data(levelBytes).write(to: URL(fileURLWithPath: basePath + ".levels"))
-      }
-      try? inputData.write(to: URL(fileURLWithPath: basePath + ".input"))
-
-      let startISO = SegmentStore.formatISO8601UTC(startCopy)
-      let durFormatted = String(format: "%.3f", durationMs)
-      let jsonText = "{\"startUtc\":\"\(startISO)\",\"durationMs\":\(durFormatted),\"width\":\(cfg.width),\"height\":\(cfg.height),\"fps\":\(cfg.frameRate)}"
-      AtomicFile.writeWhole(path: basePath + ".json", text: jsonText)
-
       if rename(tempCopy, mp4Path) != 0 {
         do {
           if FileManager.default.fileExists(atPath: mp4Path) {
@@ -409,6 +399,16 @@ public final class SegmentWriter: @unchecked Sendable {
           return
         }
       }
+
+      if hasAudio {
+        try? Data(levelBytes).write(to: URL(fileURLWithPath: basePath + ".levels"))
+      }
+      try? inputData.write(to: URL(fileURLWithPath: basePath + ".input"))
+
+      let startISO = SegmentStore.formatISO8601UTC(startCopy)
+      let durFormatted = String(format: "%.3f", durationMs)
+      let jsonText = "{\"startUtc\":\"\(startISO)\",\"durationMs\":\(durFormatted),\"width\":\(cfg.width),\"height\":\(cfg.height),\"fps\":\(cfg.frameRate)}"
+      AtomicFile.writeWhole(path: basePath + ".json", text: jsonText)
 
       let fileBytes = ((try? FileManager.default.attributesOfItem(atPath: mp4Path)[.size]) as? NSNumber)?.int64Value ?? 0
       let seg = Segment(
@@ -427,13 +427,19 @@ public final class SegmentWriter: @unchecked Sendable {
 
   public func finishSync(durationSeconds: Double, inputActivity: InputActivity?) -> Segment? {
     let sem = DispatchSemaphore(value: 0)
+    let boxLock = NSLock()
     var result: Segment?
     finish(durationSeconds: durationSeconds, inputActivity: inputActivity) { seg in
+      boxLock.lock()
       result = seg
+      boxLock.unlock()
       sem.signal()
     }
     _ = sem.wait(timeout: .now() + 10.0)
-    return result
+    boxLock.lock()
+    let out = result
+    boxLock.unlock()
+    return out
   }
 
   public func abort() {

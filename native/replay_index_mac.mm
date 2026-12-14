@@ -1,6 +1,5 @@
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
-#include <strings.h>
 #include <atomic>
 #include <condition_variable>
 #include <map>
@@ -44,7 +43,6 @@ std::string &cache_dir = *new std::string;
 std::atomic<int> pending_n{0};
 int64_t prefer_clock = 0;
 bool started = false;
-std::atomic<int> made{0};
 
 void recount() {
   int n = 0;
@@ -363,7 +361,6 @@ void worker() {
       forget_open(gone);
       unlink(gone.c_str());
     }
-    made.fetch_add(1);
   }
 }
 
@@ -479,5 +476,3 @@ extern "C" rp_buf_t rp_idx_jpeg(const uint8_t *path, int64_t path_len, double ms
 }
 
 extern "C" int32_t rp_idx_pending(void) { return pending_n.load(); }
-
-extern "C" int32_t rp_idx_made(void) { return made.load(); }

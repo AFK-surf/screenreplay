@@ -281,7 +281,6 @@ final class HelperSupervisor: @unchecked Sendable {
 
     if wfd >= 0 {
       Darwin.shutdown(wfd, SHUT_RDWR)
-      close(wfd)
     }
     if !tok.isEmpty {
       _ = try? UnixSocketClient.request(socketPath: paths.socketPath, token: tok, op: "quit", timeoutMs: 1500)
@@ -376,10 +375,17 @@ final class HostCoordinator: NSObject, @unchecked Sendable {
     pollTimer?.cancel()
     pollTimer = nil
     helper.stopAll()
-    for ref in hotKeyRefs {
-      if let ref { UnregisterEventHotKey(ref) }
+    let unregister: @Sendable () -> Void = {
+      for ref in self.hotKeyRefs {
+        if let ref { UnregisterEventHotKey(ref) }
+      }
+      self.hotKeyRefs.removeAll()
     }
-    hotKeyRefs.removeAll()
+    if Thread.isMainThread {
+      unregister()
+    } else {
+      DispatchQueue.main.sync(execute: unregister)
+    }
   }
 
   private func observeSleepAndLock() {
@@ -446,9 +452,12 @@ final class HostCoordinator: NSObject, @unchecked Sendable {
       let settings = RecorderSettings.read(from: paths.settingsPath, defaultConsentIfPresent: headlessTest)
       let bufDir = settings.bufferDir.isEmpty ? paths.defaultBuffer : settings.bufferDir
       if let files = try? FileManager.default.contentsOfDirectory(atPath: bufDir) {
-        for f in files where f.hasSuffix(".mp4") || f.hasSuffix(".json") || f.hasSuffix(".input") {
+        for f in files where f.hasSuffix(".mp4") || f.hasSuffix(".json") || f.hasSuffix(".input") || f.hasSuffix(".levels") || f.hasSuffix(".thumbs") {
           try? FileManager.default.removeItem(atPath: (bufDir as NSString).appendingPathComponent(f))
         }
+      }
+      for sidecar in [paths.appsPath, paths.markersPath, paths.windowsPath] {
+        try? FileManager.default.removeItem(atPath: sidecar)
       }
     }
 
@@ -523,7 +532,8 @@ final class HostCoordinator: NSObject, @unchecked Sendable {
         }
       }
       do {
-        let res = try helper.call("record.start", fields: fields)
+        let op = isCurrentlyRecording ? "record.configure" : "record.start"
+        let res = try helper.call(op, fields: fields)
         helperRecorder = (res["recorder"] as? [String: Any]) ?? [:]
         isCurrentlyRecording = (helperRecorder["recording"] as? Bool) ?? true
         statusCode = isCurrentlyRecording ? "recording" : "starting"
@@ -733,7 +743,7 @@ final class HostCoordinator: NSObject, @unchecked Sendable {
 
   func addTimelineMarker() {
     let ms = Int64(Date().timeIntervalSince1970 * 1000.0)
-    let line = "{\"at\":\(ms),\"label\":\"\"}\n"
+    let line = "{\"at\":\(ms),\"label\":\"\"}"
     AtomicFile.appendLine(path: paths.markersPath, line: line)
   }
 
@@ -975,6 +985,7 @@ if args.contains("--quit") {
       }
       Thread.sleep(forTimeInterval: 0.1)
     }
+    try? FileManager.default.removeItem(atPath: paths.requestPath("quit.request"))
   }
   if lockFD >= 0 { close(lockFD) }
   exit(0)
@@ -988,6 +999,7 @@ if lockFD >= 0 && flock(lockFD, LOCK_EX | LOCK_NB) != 0 {
   close(lockFD)
   exit(0)
 }
+try? FileManager.default.removeItem(atPath: paths.requestPath("quit.request"))
 
 let coordinator = HostCoordinator(
   paths: paths,

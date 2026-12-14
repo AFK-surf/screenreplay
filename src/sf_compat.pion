@@ -97,10 +97,6 @@ fn sf_node_words_w(s : String, size : Double, weight~ : Int = 400) -> Double {
   ui::measure_text_width(s, size, weight=weight, style_bits=style)
 }
 
-fn utf8_encode(s : String) -> Bytes {
-  s.to_bytes()
-}
-
 fn text_of(b : Bytes) -> String {
   let sb = StringBuilder::new()
   let n = b.length()
@@ -184,13 +180,6 @@ fn parse_double_or(s : String, fallback : Double) -> Double {
   match dmath::parse_double_result(s) {
     Ok(v) => v
     Err(_) => fallback
-  }
-}
-
-fn println(s : String) -> Unit {
-  match rp_world_slot.w {
-    Some(w) => io_println(w, s)
-    None => ()
   }
 }
 
@@ -370,16 +359,6 @@ fn bytes_eq(a : Bytes, b : Bytes) -> Bool {
     i += 1
   }
   true
-}
-
-fn bytes_make(n : Int, fill : Byte) -> Bytes {
-  let sb = StringBuilder::new()
-  let mut i = 0
-  while i < n {
-    sb.write_byte(fill)
-    i += 1
-  }
-  sb.to_string().to_bytes()
 }
 
 fn str_has_char(chars : String, c : Int) -> Bool {

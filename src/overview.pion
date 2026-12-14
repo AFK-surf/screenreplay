@@ -92,8 +92,6 @@ fn overview(parent : view::View) -> Unit {
           Some(
             if x >= 0.0 && ((x - a).abs() <= 6.0 || (x - a - fw).abs() <= 6.0) {
               view::Cursor::ResizeX
-            } else if x > a && x < a + fw {
-              view::Cursor::Arrow
             } else {
               view::Cursor::Arrow
             },

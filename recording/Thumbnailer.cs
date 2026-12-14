@@ -86,30 +86,38 @@ internal sealed class Thumbnailer : IDisposable
         outW &= ~1;
         outH &= ~1;
 
-        multithread = gpu.Device.QueryInterface<ID3D11Multithread>();
-        vertexShader = gpu.Device.CreateVertexShader(Compile("vs", "vs_5_0"));
-        pixelShader = gpu.Device.CreatePixelShader(Compile("ps", "ps_5_0"));
-        constants = gpu.Device.CreateBuffer(new BufferDescription(16, BindFlags.ConstantBuffer, ResourceUsage.Default));
-        sampler = gpu.Device.CreateSamplerState(new SamplerDescription
+        try
         {
-            Filter = Filter.MinMagMipLinear,
-            AddressU = TextureAddressMode.Clamp,
-            AddressV = TextureAddressMode.Clamp,
-            AddressW = TextureAddressMode.Clamp,
-            MaxLOD = float.MaxValue,
-        });
-        small = gpu.Device.CreateTexture2D(new Texture2DDescription
+            multithread = gpu.Device.QueryInterface<ID3D11Multithread>();
+            vertexShader = gpu.Device.CreateVertexShader(Compile("vs", "vs_5_0"));
+            pixelShader = gpu.Device.CreatePixelShader(Compile("ps", "ps_5_0"));
+            constants = gpu.Device.CreateBuffer(new BufferDescription(16, BindFlags.ConstantBuffer, ResourceUsage.Default));
+            sampler = gpu.Device.CreateSamplerState(new SamplerDescription
+            {
+                Filter = Filter.MinMagMipLinear,
+                AddressU = TextureAddressMode.Clamp,
+                AddressV = TextureAddressMode.Clamp,
+                AddressW = TextureAddressMode.Clamp,
+                MaxLOD = float.MaxValue,
+            });
+            small = gpu.Device.CreateTexture2D(new Texture2DDescription
+            {
+                Width = (uint)outW,
+                Height = (uint)outH,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = Format.B8G8R8A8_UNorm,
+                SampleDescription = new SampleDescription(1, 0),
+                Usage = ResourceUsage.Default,
+                BindFlags = BindFlags.RenderTarget,
+            });
+            smallView = gpu.Device.CreateRenderTargetView(small);
+        }
+        catch
         {
-            Width = (uint)outW,
-            Height = (uint)outH,
-            MipLevels = 1,
-            ArraySize = 1,
-            Format = Format.B8G8R8A8_UNorm,
-            SampleDescription = new SampleDescription(1, 0),
-            Usage = ResourceUsage.Default,
-            BindFlags = BindFlags.RenderTarget,
-        });
-        smallView = gpu.Device.CreateRenderTargetView(small);
+            Dispose();
+            throw;
+        }
     }
 
     public void Take(ID3D11Texture2D source, int srcW, int srcH, SegmentWriter writer, long ms)
@@ -175,6 +183,11 @@ internal sealed class Thumbnailer : IDisposable
             ctx.PSSetSampler(0, null!);
             ctx.OMSetRenderTargets((ID3D11RenderTargetView)null!);
             ctx.CopyResource(staging, small);
+        }
+        catch
+        {
+            staging.Dispose();
+            throw;
         }
         finally
         {
@@ -330,16 +343,16 @@ internal sealed class Thumbnailer : IDisposable
         var done = Volatile.Read(ref encoding) == 0;
         inputView?.Dispose();
         inputTexture?.Dispose();
-        smallView.Dispose();
-        small.Dispose();
-        sampler.Dispose();
-        constants.Dispose();
-        pixelShader.Dispose();
-        vertexShader.Dispose();
-        multithread.Dispose();
+        smallView?.Dispose();
+        small?.Dispose();
+        sampler?.Dispose();
+        constants?.Dispose();
+        pixelShader?.Dispose();
+        vertexShader?.Dispose();
+        multithread?.Dispose();
         if (done)
         {
-            wic.Dispose();
+            wic?.Dispose();
         }
     }
 }
