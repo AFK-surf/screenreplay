@@ -37,7 +37,10 @@ concurrency:
   group: macos-package-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  PION_SHA: 12911f5699625c216a5aa056d3637f5c66624d46
+  PION_SHA: 10885a6af82d5d7419b6044b594b8f5b89429fbd
+  PION_TOOLCHAIN_SHA256: |
+    darwin-arm64 ba4cd8df0f5f3f0bb64e18d3835a3741995bae95d393ec6a07b69b50096b6242
+    windows-x86_64 5abcedf48c0965914bdc93dfe695e8f2510de98afd414538a841adb1c1511b19
 jobs:
   package:
     runs-on: macos-15
@@ -57,8 +60,19 @@ jobs:
         timeout-minutes: 1
         run: bash screenreplay/scripts/check-no-moonbit-bridge.sh
 
+      - name: Fetch the prebuilt Pion toolchain
+        id: pion
+        timeout-minutes: 2
+        uses: AFK-surf/pion/.github/actions/setup-pion@10885a6af82d5d7419b6044b594b8f5b89429fbd
+        with:
+          mode: fetch
+          pion-rev: ${{ env.PION_SHA }}
+          toolchain-sha256: ${{ env.PION_TOOLCHAIN_SHA256 }}
+          add-to-path: false
+
       # (Invar comes in as pion.toml's git dependencies, pinned in pion.lock, into the pion CAS's git cache)
       - name: Checkout pion
+        if: steps.pion.outputs.toolchain-hit != 'true'
         timeout-minutes: 3
         run: |
           set -eu
@@ -78,6 +92,7 @@ jobs:
 
       - name: Restore pion toolchain cache
         id: pion-cache
+        if: steps.pion.outputs.toolchain-hit != 'true'
         timeout-minutes: 3
         uses: actions/cache/restore@v4
         with:
@@ -88,7 +103,7 @@ jobs:
           key: pion-macos-arm64-s1-${{ env.PION_SHA }}
 
       - name: Bootstrap pionc2
-        if: steps.pion-cache.outputs.cache-hit != 'true'
+        if: steps.pion.outputs.toolchain-hit != 'true' && steps.pion-cache.outputs.cache-hit != 'true'
         timeout-minutes: 3
         run: |
           set -eu
@@ -118,7 +133,7 @@ jobs:
             "$OUT_DIR/pionc0" build -o "$OUT_DIR/pionc2" "$COMPILER_DIR/src/core" "$COMPILER_DIR/src/cli"
 
       - name: Save pion toolchain cache
-        if: steps.pion-cache.outputs.cache-hit != 'true'
+        if: steps.pion.outputs.toolchain-hit != 'true' && steps.pion-cache.outputs.cache-hit != 'true'
         timeout-minutes: 3
         uses: actions/cache/save@v4
         with:
@@ -127,6 +142,19 @@ jobs:
             pion/out/qbe
             pion/out/libpionrt.a
           key: pion-macos-arm64-s1-${{ env.PION_SHA }}
+
+      - name: Use the toolchain
+        timeout-minutes: 1
+        env:
+          FETCHED: ${{ steps.pion.outputs.toolchain-dir }}
+        run: |
+          if [ "${{ steps.pion.outputs.toolchain-hit }}" = true ]; then
+            { echo "PIONC=$FETCHED/bin/pionc"; echo "PION_QBE=$FETCHED/bin/qbe"; echo "PION_RT_LIB=$FETCHED/lib/libpionrt.a"; } >> "$GITHUB_ENV"
+            echo "pionc: prebuilt ($FETCHED)"
+          else
+            { echo "PIONC=$GITHUB_WORKSPACE/pion/out/pionc2"; echo "PION_QBE=$GITHUB_WORKSPACE/pion/out/qbe"; echo "PION_RT_LIB=$GITHUB_WORKSPACE/pion/out/libpionrt.a"; } >> "$GITHUB_ENV"
+            echo "pionc: bootstrapped (${{ steps.pion.outputs.miss-reason }})"
+          fi
 
       # (heavy caches are restored everywhere but saved from main pushes only: pull requests reuse main's warm caches
       # instead of writing their own copies that evict main's)
@@ -154,9 +182,6 @@ jobs:
       - name: Test viewer and build ScreenReplay.app
         timeout-minutes: 3
         env:
-          PIONC: ${{ github.workspace }}/pion/out/pionc2
-          PION_QBE: ${{ github.workspace }}/pion/out/qbe
-          PION_RT_LIB: ${{ github.workspace }}/pion/out/libpionrt.a
           PION_CACHE_DIR: ${{ runner.temp }}/pion-cas
         run: bash screenreplay/scripts/build-mac.sh --test
 

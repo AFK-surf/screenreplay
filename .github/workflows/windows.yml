@@ -41,7 +41,10 @@ concurrency:
   group: windows-package-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  PION_SHA: 12911f5699625c216a5aa056d3637f5c66624d46
+  PION_SHA: 10885a6af82d5d7419b6044b594b8f5b89429fbd
+  PION_TOOLCHAIN_SHA256: |
+    darwin-arm64 ba4cd8df0f5f3f0bb64e18d3835a3741995bae95d393ec6a07b69b50096b6242
+    windows-x86_64 5abcedf48c0965914bdc93dfe695e8f2510de98afd414538a841adb1c1511b19
 jobs:
   package:
     runs-on: windows-2022
@@ -63,8 +66,20 @@ jobs:
         shell: bash
         run: bash screenreplay/scripts/check-no-moonbit-bridge.sh
 
+      - name: Fetch the prebuilt Pion toolchain
+        id: pion
+        timeout-minutes: 2
+        uses: AFK-surf/pion/.github/actions/setup-pion@10885a6af82d5d7419b6044b594b8f5b89429fbd
+        with:
+          mode: fetch
+          pion-rev: ${{ env.PION_SHA }}
+          toolchain-sha256: ${{ env.PION_TOOLCHAIN_SHA256 }}
+          self-test: version
+          add-to-path: false
+
       # (Invar comes in as pion.toml's git dependencies, pinned in pion.lock, into the pion CAS's git cache)
       - name: Checkout pion
+        if: steps.pion.outputs.toolchain-hit != 'true'
         shell: bash
         run: |
           set -eu
@@ -80,6 +95,7 @@ jobs:
 
       - name: Restore pion toolchain cache
         id: pion-cache
+        if: steps.pion.outputs.toolchain-hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -107,7 +123,7 @@ jobs:
             nuget-win-x64-
 
       - name: Bootstrap pionc (if needed)
-        if: steps.pion-cache.outputs.cache-hit != 'true'
+        if: steps.pion.outputs.toolchain-hit != 'true' && steps.pion-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -eu
@@ -158,13 +174,27 @@ jobs:
           [ "$STEP_FAIL" -eq 0 ] || exit 1
 
       - name: Save pion toolchain cache
-        if: steps.pion-cache.outputs.cache-hit != 'true'
+        if: steps.pion.outputs.toolchain-hit != 'true' && steps.pion-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             pion/out/pionc_release.exe
             pion/out/qbe.exe
           key: pion-win-x64-${{ env.PION_SHA }}
+
+      - name: Use the toolchain
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FETCHED: ${{ steps.pion.outputs.toolchain-dir }}
+        run: |
+          if [ "${{ steps.pion.outputs.toolchain-hit }}" = true ]; then
+            { echo "PIONC=$FETCHED\bin\pionc.exe"; echo "PION_QBE=$FETCHED\bin\qbe.exe"; } >> "$GITHUB_ENV"
+            echo "pionc: prebuilt ($FETCHED)"
+          else
+            { echo "PIONC=$GITHUB_WORKSPACE\pion\out\pionc_release.exe"; echo "PION_QBE=$GITHUB_WORKSPACE\pion\out\qbe.exe"; } >> "$GITHUB_ENV"
+            echo "pionc: bootstrapped (${{ steps.pion.outputs.miss-reason }})"
+          fi
 
       - name: Install Inno Setup
         shell: pwsh
@@ -177,8 +207,6 @@ jobs:
       - name: Build ScreenReplay
         shell: pwsh
         env:
-          PIONC: ${{ github.workspace }}\pion\out\pionc_release.exe
-          PION_QBE: ${{ github.workspace }}\pion\out\qbe.exe
           PION_CACHE_DIR: ${{ runner.temp }}\pion-cas
         run: .\screenreplay\scripts\build.ps1 -StageDir screenreplay\out-setup-stage\stage
 
@@ -201,8 +229,6 @@ jobs:
       - name: Run viewer regression tests
         shell: pwsh
         env:
-          PIONC: ${{ github.workspace }}\pion\out\pionc_release.exe
-          PION_QBE: ${{ github.workspace }}\pion\out\qbe.exe
           PION_CACHE_DIR: ${{ runner.temp }}\pion-cas
         run: .\screenreplay\scripts\build-viewer.ps1 -TestOnly
 
