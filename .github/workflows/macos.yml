@@ -52,6 +52,7 @@ jobs:
           path: screenreplay
 
       - name: Check no MoonBit bridge (R1)
+        timeout-minutes: 1
         run: bash screenreplay/scripts/check-no-moonbit-bridge.sh
 
       - name: Checkout dependencies (invar, pion-packages, pion)
