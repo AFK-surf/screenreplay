@@ -38,6 +38,7 @@ fn seek_to(at : Double) -> Unit {
 
 fn scrub_to(at : Double) -> Unit {
   fine_time.set(false)
+  head_glide.set((0.0, -1.0e18))
   native().scrub(at)}
 
 fn set_playing(on : Bool) -> Unit {

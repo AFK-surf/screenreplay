@@ -992,9 +992,10 @@ fn export_dialog(root : view::View) -> Unit {
             })
             rows.show(fn() { !gif() }, fn(b) {
               setting_row(b, false, fn() { t("画质") }, fn() { t("这次导出压缩得多细；不会比录像本身更清楚") }, fn(c) {
-                segmented(c, fn() { [t("低"), t("中"), t("高")] }, fn() { export_quality.get() }, fn(i) {
+                let opts = [2, 1, 0]
+                segmented(c, fn() { [t("高"), t("中"), t("低")] }, fn() { index_of(opts, export_quality.get(), 0) }, fn(i) {
                   if export_out.untracked() == "" {
-                    export_quality.set(i)
+                    export_quality.set(opts[i])
                   }
                 })
               })

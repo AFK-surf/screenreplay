@@ -115,6 +115,22 @@ test "export dialog modes, size_slider ticks, and bounded node count" {
   assert_true(t.find("H.264").is_some(), "custom H.264 missing")
   assert_true(t.find("H.265").is_some(), "custom H.265 missing")
   assert_true(t.find("GIF").is_some(), "custom GIF missing")
+  match (t.find("高"), t.find("中"), t.find("低")) {
+    (Some(hi), Some(mid), Some(lo)) => {
+      assert_true(hi.0 < mid.0 && mid.0 < lo.0, "custom quality order should be high -> medium -> low")
+      assert_eq_int(export_quality.untracked(), 2, "default custom quality is high (2)")
+      t.tap(lo.0, lo.1)
+      t.frame()
+      assert_eq_int(export_quality.untracked(), 0, "picking low sets quality 0")
+      t.tap(mid.0, mid.1)
+      t.frame()
+      assert_eq_int(export_quality.untracked(), 1, "picking medium sets quality 1")
+      t.tap(hi.0, hi.1)
+      t.frame()
+      assert_eq_int(export_quality.untracked(), 2, "picking high sets quality 2")
+    }
+    _ => assert_true(false, "custom quality labels missing")
+  }
 
   export_format.set(3)
   t.frame()
@@ -467,4 +483,60 @@ test "right-click menu clips an app's whole continuous stretch" {
   assert_eq_f64(clip_a.untracked(), 72000.0, "second Code stretch start")
   assert_eq_f64(clip_b.untracked(), 90000.0, "second Code stretch end")
   assert_true(base > 0.0, "fixture base")
+}
+
+test "dragging clip start/end handles previews the dragged boundary frame" {
+  test_reset_fixture()
+  view_duration.set(30000.0)
+  view_from.set(0.0)
+  follow_latest.set(false)
+  clipping.set(true)
+  clip_a.set(6000.0)
+  clip_b.set(24000.0)
+  play.set(Play::{ pos: 15000.0, at: 0.0, rate: 1.0, going: false })
+  let t = ui::Tester::tree(fn(root : view::View) {
+    the_root.v = Some(root)
+    ui::set_tree_theme(sf_ui_theme_now)
+    timeline(root)
+  }, w=1000.0, h=160.0)
+  t.frame()
+
+  let y = 34.0
+  ui::view_host_pointer(0, 200.0, y, 0, 10.0)
+  t.frame()
+  assert_eq_int(grabbed.untracked(), 1, "grabbed start handle")
+  assert_true((play.untracked().pos - 6000.0).abs() < 60.0, "down on start handle seeks to clip_a")
+
+  ui::view_host_pointer(1, 300.0, y, 0, 20.0)
+  t.frame()
+  assert_true((clip_a.untracked() - 9000.0).abs() < 50.0, "clip_a moved")
+  assert_true((play.untracked().pos - 9000.0).abs() < 60.0, "preview tracks dragged clip_a")
+
+  ui::view_host_pointer(2, 300.0, y, 0, 30.0)
+  t.frame()
+  assert_eq_int(grabbed.untracked(), 0, "released start handle")
+  assert_true((play.untracked().pos - 9000.0).abs() < 60.0, "exact seek on start handle release")
+
+  ui::view_host_pointer(0, 800.0, y, 0, 40.0)
+  t.frame()
+  assert_eq_int(grabbed.untracked(), 2, "grabbed end handle")
+  assert_true((play.untracked().pos - 24000.0).abs() < 60.0, "down on end handle seeks to clip_b")
+
+  ui::view_host_pointer(1, 600.0, y, 0, 50.0)
+  t.frame()
+  assert_true((clip_b.untracked() - 18000.0).abs() < 50.0, "clip_b moved")
+  assert_true((play.untracked().pos - 18000.0).abs() < 60.0, "preview tracks dragged clip_b")
+
+  ui::view_host_pointer(1, 100.0, y, 0, 60.0)
+  t.frame()
+  assert_eq_int(grabbed.untracked(), 1, "swapped to start handle")
+  assert_true((clip_a.untracked() - 3000.0).abs() < 50.0, "swapped clip_a")
+  assert_true((play.untracked().pos - 3000.0).abs() < 60.0, "preview tracks swapped boundary")
+
+  ui::view_host_pointer(2, 100.0, y, 0, 70.0)
+  t.frame()
+  assert_eq_int(grabbed.untracked(), 0, "released swapped handle")
+  assert_true((play.untracked().pos - 3000.0).abs() < 60.0, "exact seek after swapped release")
+
+  t.dispose()
 }
