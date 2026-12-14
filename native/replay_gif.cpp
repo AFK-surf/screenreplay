@@ -216,6 +216,7 @@ rp_buf_t bmp_of(Gif *g, std::vector<uint8_t> &px, int w, int h, int max_w) {
   rp_buf_t b = rp_buf_alloc((size_t)size);
   if (!b) return NULL;
   uint8_t *p = (uint8_t *)b;
+  memset(p, 0, (size_t)header);
   p[0] = 'B';
   p[1] = 'M';
   memcpy(p + 2, &size, 4);

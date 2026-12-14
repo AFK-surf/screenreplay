@@ -477,8 +477,8 @@ extern "C" rp_buf_t rp_ts_feed(int32_t h, const uint8_t *data, int64_t data_len,
   if (t) {
     int32_t n = (data && data_len > 0) ? (int32_t)data_len : 0;
     if (from < 0) from = 0;
-    const int16_t *p = (const int16_t *)(data + from);
-    long frames = from < n ? (n - from) / 4 : 0;
+    const int16_t *p = (data && from < n) ? (const int16_t *)(data + from) : nullptr;
+    long frames = (p && from < n) ? (n - from) / 4 : 0;
     for (long i = 0; i < frames; i++) {
       float l = p[2 * i] / 32768.f, r = p[2 * i + 1] / 32768.f;
       t->l.push_back(l);
