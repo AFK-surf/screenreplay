@@ -374,15 +374,15 @@ const Thumb *nearest(const Seg &s, double ms) {
 
 }
 
-extern "C" void rp_idx_dir(moonbit_bytes_t dir) {
+extern "C" void rp_idx_dir(const uint8_t *dir, int64_t dir_len) {
   std::lock_guard<std::mutex> lock(mu);
-  cache_dir = rp_str(dir);
+  cache_dir = rp_str(dir, dir_len);
   while (cache_dir.size() > 1 && (cache_dir.back() == '/' || cache_dir.back() == '\\')) cache_dir.pop_back();
 }
 
-extern "C" void rp_idx_add(moonbit_bytes_t path, double dur) {
+extern "C" void rp_idx_add(const uint8_t *path, int64_t path_len, double dur) {
   std::lock_guard<std::mutex> lock(mu);
-  std::string key = rp_str(path);
+  std::string key = rp_str(path, path_len);
   if (key.empty() || segs.count(key)) return;
   Seg s;
   s.path = key;
@@ -394,9 +394,9 @@ extern "C" void rp_idx_add(moonbit_bytes_t path, double dur) {
   work.notify_all();
 }
 
-extern "C" void rp_idx_add_clip(moonbit_bytes_t path, double dur) {
+extern "C" void rp_idx_add_clip(const uint8_t *path, int64_t path_len, double dur) {
   std::lock_guard<std::mutex> lock(mu);
-  std::string key = rp_str(path);
+  std::string key = rp_str(path, path_len);
   if (key.empty() || segs.count(key)) return;
   Seg s;
   s.path = key;
@@ -408,11 +408,11 @@ extern "C" void rp_idx_add_clip(moonbit_bytes_t path, double dur) {
   work.notify_all();
 }
 
-extern "C" void rp_idx_drop(moonbit_bytes_t path) {
+extern "C" void rp_idx_drop(const uint8_t *path, int64_t path_len) {
   std::string gone, read_from;
   {
     std::lock_guard<std::mutex> lock(mu);
-    auto it = segs.find(rp_str(path));
+    auto it = segs.find(rp_str(path, path_len));
     if (it == segs.end()) return;
     if (it->second.state == 1) {
       it->second.dropped = 1;
@@ -430,29 +430,29 @@ extern "C" void rp_idx_drop(moonbit_bytes_t path) {
   }
 }
 
-extern "C" void rp_idx_prefer(moonbit_bytes_t path) {
+extern "C" void rp_idx_prefer(const uint8_t *path, int64_t path_len) {
   std::lock_guard<std::mutex> lock(mu);
-  auto it = segs.find(rp_str(path));
+  auto it = segs.find(rp_str(path, path_len));
   if (it != segs.end() && it->second.state == 0) it->second.prefer = ++prefer_clock;
 }
 
-extern "C" double rp_idx_at(moonbit_bytes_t path, double ms) {
+extern "C" double rp_idx_at(const uint8_t *path, int64_t path_len, double ms) {
   std::lock_guard<std::mutex> lock(mu);
-  auto it = segs.find(rp_str(path));
+  auto it = segs.find(rp_str(path, path_len));
   if (it == segs.end()) return -1.0;
   if (it->second.state == -1) return -2.0;
   const Thumb *t = nearest(it->second, ms);
   return t ? (double)t->ms : -1.0;
 }
 
-extern "C" moonbit_bytes_t rp_idx_jpeg(moonbit_bytes_t path, double ms) {
+extern "C" rp_buf_t rp_idx_jpeg(const uint8_t *path, int64_t path_len, double ms) {
   std::vector<uint8_t> bytes;
   std::string file;
   int64_t off = 0;
   uint32_t len = 0;
   {
     std::lock_guard<std::mutex> lock(mu);
-    auto it = segs.find(rp_str(path));
+    auto it = segs.find(rp_str(path, path_len));
     const Thumb *t = it == segs.end() ? nullptr : nearest(it->second, ms);
     if (t && !t->jpeg.empty()) {
       bytes = t->jpeg;

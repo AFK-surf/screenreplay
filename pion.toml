@@ -25,7 +25,6 @@ json = { path = "../pion-packages/packages/json" }
 
 [link.windows]
 c_sources = [
-  "native/pion_rp_bridge.c",
   "native/replay_win.c",
   "native/replay_mf.cpp",
   "native/replay_index.cpp",
@@ -62,7 +61,6 @@ flags = ["-mwindows", "-Wl,/OPT:ICF"]
 
 [link.macos]
 c_sources = [
-  "native/pion_rp_bridge.c",
   "native/replay_mac.mm",
   "native/replay_media_mac.mm",
   "native/replay_export_mac.mm",

@@ -1,11 +1,9 @@
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
 #import <objc/runtime.h>
-#include <dirent.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <pwd.h>
-#include <strings.h>
 #include <sys/statvfs.h>
 #include <sys/sysctl.h>
 #include <atomic>
@@ -45,41 +43,6 @@ static NSWindow *rp_main_win(void) {
     if (w.contentView != nil && ![NSStringFromClass(w.class) hasPrefix:@"NSStatusBar"]) return w;
   }
   return nil;
-}
-
-static bool rp_ends_with_ci(const char *name, const char *ext) {
-  size_t nl = strlen(name), el = strlen(ext);
-  return nl >= el && strcasecmp(name + nl - el, ext) == 0;
-}
-
-static moonbit_bytes_t rp_list_exts(moonbit_bytes_t dir_b, const char *const *exts, int n_exts) {
-  std::string dir_s = rp_str(dir_b);
-  if (dir_s.empty()) return moonbit_make_bytes(0, 0);
-  std::string out;
-  out.reserve(4096);
-  for (int g = 0; g < n_exts; g++) {
-    DIR *d = opendir(dir_s.c_str());
-    if (!d) continue;
-    struct dirent *ent = nullptr;
-    while ((ent = readdir(d)) != nullptr) {
-      const char *name = ent->d_name;
-      if (name[0] == '.' && (name[1] == '\0' || (name[1] == '.' && name[2] == '\0'))) continue;
-      if (!rp_ends_with_ci(name, exts[g])) continue;
-      bool is_dir = false;
-      if (ent->d_type == DT_DIR) {
-        is_dir = true;
-      } else if (ent->d_type == DT_UNKNOWN || ent->d_type == DT_LNK) {
-        std::string full = dir_s + "/" + name;
-        struct stat st;
-        if (stat(full.c_str(), &st) != 0 || S_ISDIR(st.st_mode)) is_dir = true;
-      }
-      if (is_dir) continue;
-      out.append(name);
-      out.push_back('\n');
-    }
-    closedir(d);
-  }
-  return rp_bytes_str(out);
 }
 
 static std::string rp_self_exe_path(void) {
@@ -218,13 +181,21 @@ static RPResidentDelegate *rp_res_delegate = nil;
 
 extern "C" {
 
+int64_t rp_buf_len(const uint8_t *p) {
+  return p ? (int64_t)(*(const size_t *)(p - 16)) : 0;
+}
+
+void rp_buf_free(uint8_t *p) {
+  if (p) free(p - 16);
+}
+
 int32_t rp_is_mac(void) { return 1; }
 
 int32_t rp_square_window(void) { return 0; }
 
-int32_t rp_launch(moonbit_bytes_t path) {
+int32_t rp_launch(const uint8_t *path, int64_t path_len) {
   @autoreleasepool {
-    std::string s = rp_str(path);
+    std::string s = rp_str(path, path_len);
     if (s.empty()) return 0;
     if (rp_env_set("REPLAY_NO_LAUNCH")) return 1;
     NSString *ns = [NSString stringWithUTF8String:s.c_str()];
@@ -241,10 +212,10 @@ int32_t rp_launch(moonbit_bytes_t path) {
   }
 }
 
-// Returns 0 on success, non-zero error code on failure (matching replay_win.c:65 SHFileOperationW).
-int32_t rp_recycle(moonbit_bytes_t path) {
+// Returns 0 on success, non-zero error code on failure (matching replay_win.c SHFileOperationW).
+int32_t rp_recycle(const uint8_t *path, int64_t path_len) {
   @autoreleasepool {
-    std::string s = rp_str(path);
+    std::string s = rp_str(path, path_len);
     if (s.empty()) return 2;
     NSString *ns = [NSString stringWithUTF8String:s.c_str()];
     if (!ns) return 2;
@@ -258,58 +229,30 @@ int32_t rp_recycle(moonbit_bytes_t path) {
   }
 }
 
-int32_t rp_take_request(moonbit_bytes_t path) {
-  std::string s = rp_str(path);
-  if (s.empty()) return 0;
-  return unlink(s.c_str()) == 0 ? 1 : 0;
-}
-
-moonbit_bytes_t rp_list(moonbit_bytes_t dir) {
-  static const char *const exts[] = {".mp4"};
-  return rp_list_exts(dir, exts, 1);
-}
-
-moonbit_bytes_t rp_list_clips(moonbit_bytes_t dir) {
-  static const char *const exts[] = {".mp4", ".gif"};
-  return rp_list_exts(dir, exts, 2);
-}
-
-double rp_size(moonbit_bytes_t path) {
-  std::string s = rp_str(path);
-  if (s.empty()) return -1.0;
-  struct stat st;
-  if (stat(s.c_str(), &st) != 0 || S_ISDIR(st.st_mode)) return -1.0;
-  return (double)st.st_size;
-}
-
-double rp_modified(moonbit_bytes_t path) {
-  std::string s = rp_str(path);
-  if (s.empty()) return -1.0;
-  struct stat st;
-  if (stat(s.c_str(), &st) != 0 || S_ISDIR(st.st_mode)) return -1.0;
-  return (double)st.st_mtimespec.tv_sec * 1000.0 + (double)st.st_mtimespec.tv_nsec / 1e6;
-}
-
-moonbit_bytes_t rp_read(moonbit_bytes_t path, double offset, int32_t length) {
-  if (length <= 0) return moonbit_make_bytes(0, 0);
-  std::string s = rp_str(path);
-  if (s.empty()) return moonbit_make_bytes(0, 0);
+rp_buf_t rp_read(const uint8_t *path, int64_t path_len, double offset, int32_t length) {
+  if (length <= 0) return rp_buf_empty();
+  std::string s = rp_str(path, path_len);
+  if (s.empty()) return rp_buf_empty();
   int fd = open(s.c_str(), O_RDONLY);
-  if (fd < 0) return moonbit_make_bytes(0, 0);
+  if (fd < 0) return rp_buf_empty();
   struct stat st;
   if (fstat(fd, &st) != 0 || S_ISDIR(st.st_mode)) {
     close(fd);
-    return moonbit_make_bytes(0, 0);
+    return rp_buf_empty();
   }
   int64_t off = (int64_t)offset;
   if (off < 0) off = 0;
   int64_t rem = (int64_t)st.st_size - off;
   if (rem <= 0) {
     close(fd);
-    return moonbit_make_bytes(0, 0);
+    return rp_buf_empty();
   }
   if ((int64_t)length > rem) length = (int32_t)rem;
-  moonbit_bytes_t b = moonbit_make_bytes(length, 0);
+  rp_buf_t b = rp_buf_alloc((size_t)length);
+  if (!b) {
+    close(fd);
+    return NULL;
+  }
   int32_t total = 0;
   while (total < length) {
     ssize_t got = pread(fd, b + total, (size_t)(length - total), (off_t)(off + total));
@@ -321,100 +264,19 @@ moonbit_bytes_t rp_read(moonbit_bytes_t path, double offset, int32_t length) {
     total += (int32_t)got;
   }
   close(fd);
-  if (total == length) return b;
-  return rp_bytes_from(b, (size_t)total);
+  if (total != length) rp_buf_set_len(b, (size_t)total);
+  return b;
 }
 
-int32_t rp_write(moonbit_bytes_t path, moonbit_bytes_t data) {
-  std::string s = rp_str(path);
-  if (s.empty()) return 0;
-  int32_t len = data ? Moonbit_array_length(data) : 0;
-  return rp_write_file_raw(s.c_str(), data, len > 0 ? (size_t)len : 0) ? 1 : 0;
-}
-
-int32_t rp_mkdirs(moonbit_bytes_t path) {
-  return rp_mkdirs_str(rp_str(path)) ? 1 : 0;
-}
-
-int32_t rp_append(moonbit_bytes_t path, moonbit_bytes_t data) {
-  std::string s = rp_str(path);
-  if (s.empty()) return 0;
-  int fd = open(s.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
-  if (fd < 0) return 0;
-  int32_t len = data ? Moonbit_array_length(data) : 0;
-  const uint8_t *p = (const uint8_t *)data;
-  size_t off = 0, want = len > 0 ? (size_t)len : 0;
-  bool ok = true;
-  while (off < want) {
-    ssize_t put = write(fd, p + off, want - off);
-    if (put < 0) {
-      if (errno == EINTR) continue;
-      ok = false;
-      break;
-    }
-    off += (size_t)put;
-  }
-  close(fd);
-  return ok ? 1 : 0;
-}
-
-int32_t rp_rename(moonbit_bytes_t from, moonbit_bytes_t to) {
-  std::string a = rp_str(from), b = rp_str(to);
-  if (a.empty() || b.empty()) return 0;
-  if (renamex_np(a.c_str(), b.c_str(), RENAME_EXCL) == 0) return 1;
-  if (errno == ENOTSUP || errno == EINVAL) {
-    struct stat st;
-    if (lstat(b.c_str(), &st) == 0) return 0;
-    return rename(a.c_str(), b.c_str()) == 0 ? 1 : 0;
-  }
-  return 0;
-}
-
-void rp_delete(moonbit_bytes_t path) {
-  std::string s = rp_str(path);
-  if (!s.empty()) unlink(s.c_str());
-}
-
-moonbit_bytes_t rp_exe_dir(void) {
+rp_buf_t rp_exe_dir(void) {
   std::string exe = rp_self_exe_path();
   size_t slash = exe.find_last_of('/');
   if (slash != std::string::npos) exe.resize(slash);
   return rp_bytes_str(exe);
 }
 
-double rp_dir_size(moonbit_bytes_t dir) {
-  std::string dir_s = rp_str(dir);
-  if (dir_s.empty()) return -1.0;
-  DIR *d = opendir(dir_s.c_str());
-  if (!d) return -1.0;
-  double total = 0.0;
-  struct dirent *ent = nullptr;
-  while ((ent = readdir(d)) != nullptr) {
-    const char *name = ent->d_name;
-    if (name[0] == '.' && (name[1] == '\0' || (name[1] == '.' && name[2] == '\0'))) continue;
-    std::string full = dir_s + "/" + name;
-    struct stat st;
-    if (stat(full.c_str(), &st) == 0 && !S_ISDIR(st.st_mode)) {
-      total += (double)st.st_size;
-    }
-  }
-  closedir(d);
-  return total;
-}
-
-int32_t rp_can_write(moonbit_bytes_t dir) {
-  std::string dir_s = rp_str(dir);
-  if (!rp_mkdirs_str(dir_s)) return 0;
-  std::string probe = dir_s + "/.replay-write-probe";
-  int fd = open(probe.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
-  if (fd < 0) return 0;
-  close(fd);
-  unlink(probe.c_str());
-  return 1;
-}
-
-double rp_disk_free(moonbit_bytes_t dir) {
-  std::string p = rp_str(dir);
+double rp_disk_free(const uint8_t *dir, int64_t dir_len) {
+  std::string p = rp_str(dir, dir_len);
   while (!p.empty()) {
     struct statvfs vfs;
     if (statvfs(p.c_str(), &vfs) == 0) {
@@ -438,55 +300,8 @@ int32_t rp_local_offset(void) {
   }
 }
 
-double rp_now(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_REALTIME, &ts);
-  double real = (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
-  static int asked = 0;
-  static double shift = 0.0;
-  if (!asked) {
-    asked = 1;
-    const char *v = getenv("REPLAY_NOW");
-    if (v && v[0]) shift = atof(v) - real;
-  }
-  return real + shift;
-}
-
-void rp_reveal(moonbit_bytes_t path) {
-  @autoreleasepool {
-    if (rp_env_set("REPLAY_NO_LAUNCH") || getenv("MBUI_SCRIPT") || getenv("MBUI_DRIVE") || getenv("MBUI_DRIVE_B64")) return;
-    std::string s = rp_str(path);
-    if (s.empty()) return;
-    NSString *ns = [NSString stringWithUTF8String:s.c_str()];
-    if (!ns || ![[NSFileManager defaultManager] fileExistsAtPath:ns]) return;
-    [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:ns]]];
-  }
-}
-
-int32_t rp_copy_text(moonbit_bytes_t text) {
-  std::string s = rp_str(text);
-  const char *test_out = getenv("REPLAY_TEST_COPY_TEXT");
-  if (test_out && test_out[0]) {
-    return rp_write_file_raw(test_out, s.data(), s.size()) ? 1 : 0;
-  }
-  if (rp_env_set("REPLAY_NO_CLIPBOARD")) return 0;
-  @autoreleasepool {
-    NSString *ns = [NSString stringWithUTF8String:s.c_str()];
-    if (!ns) return 0;
-    __block BOOL ok = NO;
-    void (^work)(void) = ^{
-      NSPasteboard *pb = [NSPasteboard generalPasteboard];
-      [pb clearContents];
-      ok = [pb setString:ns forType:NSPasteboardTypeString];
-    };
-    if ([NSThread isMainThread]) work();
-    else dispatch_sync(dispatch_get_main_queue(), work);
-    return ok ? 1 : 0;
-  }
-}
-
-int32_t rp_copy_file(moonbit_bytes_t path) {
-  std::string s = rp_str(path);
+int32_t rp_copy_file(const uint8_t *path, int64_t path_len) {
+  std::string s = rp_str(path, path_len);
   if (s.empty()) return 0;
   const char *test_out = getenv("REPLAY_TEST_COPY_FILE");
   if (test_out && test_out[0]) {
@@ -510,12 +325,12 @@ int32_t rp_copy_file(moonbit_bytes_t path) {
   }
 }
 
-moonbit_bytes_t rp_pick_folder(void) {
+rp_buf_t rp_pick_folder(void) {
   const char *canned = getenv("REPLAY_TEST_PICK_FOLDER");
   if (canned) return rp_bytes_str(std::string(canned));
-  if (rp_env_set("REPLAY_NO_CLIPBOARD") || getenv("MBUI_SCRIPT")) return moonbit_make_bytes(0, 0);
+  if (rp_env_set("REPLAY_NO_CLIPBOARD") || getenv("MBUI_SCRIPT")) return rp_buf_empty();
   @autoreleasepool {
-    if (!NSApp) return moonbit_make_bytes(0, 0);
+    if (!NSApp) return rp_buf_empty();
     __block std::string chosen;
     void (^work)(void) = ^{
       NSOpenPanel *panel = [NSOpenPanel openPanel];
@@ -572,7 +387,7 @@ int32_t rp_launch_recorder(void) {
   }
 }
 
-moonbit_bytes_t rp_windows_version(void) {
+rp_buf_t rp_windows_version(void) {
   char ver[64] = {0};
   char build[64] = {0};
   size_t ver_len = sizeof(ver) - 1;
@@ -590,7 +405,7 @@ moonbit_bytes_t rp_windows_version(void) {
   }
 }
 
-moonbit_bytes_t rp_gpu(void) {
+rp_buf_t rp_gpu(void) {
   @autoreleasepool {
     id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
     if (dev && dev.name.length > 0) {
@@ -835,7 +650,7 @@ void rp_hotkey_listen(int32_t on) {
   }];
 }
 
-moonbit_bytes_t rp_hotkey_take(void) {
+rp_buf_t rp_hotkey_take(void) {
   std::string out = rp_hk_said;
   rp_hk_said.clear();
   return rp_bytes_str(out);

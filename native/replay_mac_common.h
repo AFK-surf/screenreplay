@@ -20,7 +20,7 @@
 #import <ImageIO/ImageIO.h>
 #import <Accelerate/Accelerate.h>
 
-#include "moonbit.h"
+#include "rp_buf.h"
 
 extern "C" {
 void rp_play_release(void);
@@ -29,23 +29,12 @@ void rp_thumb_release(void);
 void rp_frame_release(void);
 }
 
-static inline std::string rp_str(moonbit_bytes_t b) {
-  if (!b) return std::string();
-  int32_t cap = Moonbit_array_length(b);
-  if (cap <= 0) return std::string();
-  const char *p = (const char *)b;
-  size_t n = strnlen(p, (size_t)cap);
-  return std::string(p, n);
+static inline rp_buf_t rp_bytes_from(const void *p, size_t n) {
+  return rp_buf_from(p, n);
 }
 
-static inline moonbit_bytes_t rp_bytes_from(const void *p, size_t n) {
-  moonbit_bytes_t out = moonbit_make_bytes((int32_t)n, 0);
-  if (n > 0 && p) memcpy(out, p, n);
-  return out;
-}
-
-static inline moonbit_bytes_t rp_bytes_str(const std::string &s) {
-  return rp_bytes_from(s.data(), s.size());
+static inline rp_buf_t rp_bytes_str(const std::string &s) {
+  return rp_buf_str(s);
 }
 
 static inline double rp_mono_ms(void) {
