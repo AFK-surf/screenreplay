@@ -936,28 +936,30 @@ fn make_window(root : view::View) -> Unit {
   })
   |> ignore}
 
-fn main() -> Unit {
+pub fn main(world : World) -> Int {
+  rp_world_init(world)
   host::install()
   if demux_dump() {
-    return
+    return 0
   }
   sf_set_shortcuts(shortcut_words)
   if note_mode() != "" {
     rp_start_hidden()
     hostapi::window_setup(note_w, note_h(), note_w, note_h(), inset=true)
     ui::run("ScreenReplay", note_window, theme=sf_ui_theme_popup)
-    return
+    return 0
   }
   if tray_mode() {
     rp_start_hidden()
     hostapi::window_setup(tray_w, tray_h, tray_w, tray_h, inset=true)
     ui::run("ScreenReplay", tray_window, theme=sf_ui_theme_popup)
-    return
+    return 0
   }
   rp_set_bg_rgb(((signals::untracked(c_bg) >> 8) & 0xFFFFFFL).to_int())
   start_hidden()
   hostapi::window_setup(1000.0, 720.0, 1440.0, 900.0, inset=true)
   ui::run("ScreenReplay", make_window, theme=sf_ui_theme_main)
+  0
 }
 fn __mbt_local_title_bar_measure_5(bar : view::View, left_box : signals::Ref[Option[view::View]], right_box : signals::Ref[Option[view::View]], side_need : signals::Signal[Double]) -> Unit {
       match (left_box.v, right_box.v) {

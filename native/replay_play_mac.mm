@@ -94,12 +94,13 @@ static void rp_warm_loop() {
 
 }
 
-extern "C" moonbit_bytes_t rp_play_read(moonbit_bytes_t path, double offset, int32_t length) {
-  if (length <= 0) return moonbit_make_bytes(0, 0);
-  std::string p = rp_str(path);
-  if (p.empty()) return moonbit_make_bytes(0, 0);
+extern "C" rp_buf_t rp_play_read(const uint8_t *path, int64_t path_len, double offset, int32_t length) {
+  if (length <= 0) return rp_buf_empty();
+  std::string p = rp_str(path, path_len);
+  if (p.empty()) return rp_buf_empty();
 
-  moonbit_bytes_t out = moonbit_make_bytes(length, 0);
+  rp_buf_t out = rp_buf_alloc((size_t)length);
+  if (!out) return NULL;
   int32_t total = 0;
   {
     std::lock_guard<std::mutex> lock(rp_kept_mu);
@@ -132,12 +133,12 @@ extern "C" moonbit_bytes_t rp_play_read(moonbit_bytes_t path, double offset, int
       }
     }
   }
-  if (total == length) return out;
-  return rp_bytes_from(out, (size_t)total);
+  if (total != length) rp_buf_set_len(out, (size_t)total);
+  return out;
 }
 
-extern "C" void rp_play_warm(moonbit_bytes_t path) {
-  std::string p = rp_str(path);
+extern "C" void rp_play_warm(const uint8_t *path, int64_t path_len) {
+  std::string p = rp_str(path, path_len);
   if (p.empty()) return;
   std::lock_guard<std::mutex> lock(rp_kept_mu);
   for (const auto &w : rp_warmed) {
@@ -299,8 +300,8 @@ static void rp_aac_to48(RpAac *a, const int16_t *s, size_t frames, std::vector<i
 
 }
 
-extern "C" int32_t rp_aac_open(moonbit_bytes_t asc, int32_t rate, int32_t channels) {
-  int32_t n = asc ? Moonbit_array_length(asc) : 0;
+extern "C" int32_t rp_aac_open(const uint8_t *asc, int64_t asc_len, int32_t rate, int32_t channels) {
+  int32_t n = (asc && asc_len > 0) ? (int32_t)asc_len : 0;
   if (n <= 0 || rate <= 0 || channels <= 0) return 0;
 
   std::vector<uint8_t> cookie = rp_make_esds_cookie((const uint8_t *)asc, (size_t)n);
@@ -365,10 +366,10 @@ extern "C" int32_t rp_aac_open(moonbit_bytes_t asc, int32_t rate, int32_t channe
   return (int32_t)rp_aacs.size();
 }
 
-extern "C" moonbit_bytes_t rp_aac_decode(int32_t h, moonbit_bytes_t data) {
+extern "C" rp_buf_t rp_aac_decode(int32_t h, const uint8_t *data, int64_t data_len) {
   RpAac *a = rp_aac_of(h);
   std::vector<int16_t> pcm;
-  int32_t n = data ? Moonbit_array_length(data) : 0;
+  int32_t n = (data && data_len > 0) ? (int32_t)data_len : 0;
   if (a && a->conv && n > 0) {
     RpAacFeedCtx ctx = {(const uint8_t *)data, (UInt32)n, (UInt32)a->channels, false, {}};
     for (int guard = 0; guard < 4; guard++) {
@@ -470,11 +471,11 @@ extern "C" void rp_ts_close(int32_t h) {
   rp_tss[(size_t)(h - 1)] = nullptr;
 }
 
-extern "C" moonbit_bytes_t rp_ts_feed(int32_t h, moonbit_bytes_t data, int32_t from, int32_t flush) {
+extern "C" rp_buf_t rp_ts_feed(int32_t h, const uint8_t *data, int64_t data_len, int32_t from, int32_t flush) {
   RpTs *t = rp_ts_of(h);
   std::vector<int16_t> out;
   if (t) {
-    int32_t n = data ? Moonbit_array_length(data) : 0;
+    int32_t n = (data && data_len > 0) ? (int32_t)data_len : 0;
     if (from < 0) from = 0;
     const int16_t *p = (const int16_t *)(data + from);
     long frames = from < n ? (n - from) / 4 : 0;

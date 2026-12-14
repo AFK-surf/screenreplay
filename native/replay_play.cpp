@@ -10,7 +10,7 @@
 #include <vector>
 #include <string>
 #include <thread>
-#include "moonbit.h"
+#include "rp_buf.h"
 
 #pragma comment(lib, "mfplat.lib")
 #pragma comment(lib, "mfuuid.lib")
@@ -54,10 +54,11 @@ static bool rp_kept_put(const std::string &path, HANDLE h) {
   return true;
 }
 
-extern "C" moonbit_bytes_t rp_play_read(moonbit_bytes_t path, double offset, int32_t length) {
-  if (length <= 0) return moonbit_make_bytes(0, 0);
-  moonbit_bytes_t out = moonbit_make_bytes(length, 0);
-  std::string p((const char *)path);
+extern "C" rp_buf_t rp_play_read(const uint8_t *path, int64_t path_len, double offset, int32_t length) {
+  if (length <= 0) return rp_buf_empty();
+  rp_buf_t out = rp_buf_alloc((size_t)length);
+  if (!out) return NULL;
+  std::string p = rp_str(path, path_len);
   HANDLE h = nullptr;
   AcquireSRWLockExclusive(&rp_kept_lock);
   for (int i = 0; i < 6; i++) {
@@ -83,10 +84,8 @@ extern "C" moonbit_bytes_t rp_play_read(moonbit_bytes_t path, double offset, int
     if (!ReadFile(h, out, (DWORD)length, &got, &at)) got = 0;
   }
   ReleaseSRWLockExclusive(&rp_kept_lock);
-  if ((int32_t)got == length) return out;
-  moonbit_bytes_t trimmed = moonbit_make_bytes((int32_t)got, 0);
-  if (got) memcpy(trimmed, out, got);
-  return trimmed;
+  if ((int32_t)got != length) rp_buf_set_len(out, (size_t)got);
+  return out;
 }
 
 static std::vector<std::string> rp_warmed;
@@ -118,8 +117,8 @@ static void rp_warm_loop() {
   }
 }
 
-extern "C" void rp_play_warm(moonbit_bytes_t path) {
-  std::string p((const char *)path);
+extern "C" void rp_play_warm(const uint8_t *path, int64_t path_len) {
+  std::string p = rp_str(path, path_len);
   AcquireSRWLockExclusive(&rp_kept_lock);
   bool there = false;
   for (auto &w : rp_warmed) there = there || w == p;
@@ -174,8 +173,8 @@ static RpAac *rp_aac_of(int32_t h) {
   return h >= 1 && h <= (int32_t)rp_aacs.size() ? rp_aacs[h - 1] : nullptr;
 }
 
-extern "C" int32_t rp_aac_open(moonbit_bytes_t asc, int32_t rate, int32_t channels) {
-  int32_t n = (int32_t)Moonbit_array_length(asc);
+extern "C" int32_t rp_aac_open(const uint8_t *asc, int64_t asc_len, int32_t rate, int32_t channels) {
+  int32_t n = (asc && asc_len > 0) ? (int32_t)asc_len : 0;
   if (n <= 0 || rate <= 0 || channels <= 0) return 0;
   // Initialize COM/MF once on the UI thread to avoid refcount leaks across decoder lifetimes.
   static int started = 0;
@@ -314,10 +313,10 @@ static bool rp_aac_drain(RpAac *a, std::vector<int16_t> &to) {
   return true;
 }
 
-extern "C" moonbit_bytes_t rp_aac_decode(int32_t h, moonbit_bytes_t data) {
+extern "C" rp_buf_t rp_aac_decode(int32_t h, const uint8_t *data, int64_t data_len) {
   RpAac *a = rp_aac_of(h);
   std::vector<int16_t> pcm;
-  int32_t n = (int32_t)Moonbit_array_length(data);
+  int32_t n = (data && data_len > 0) ? (int32_t)data_len : 0;
   if (a && n > 0) {
     IMFSample *s = nullptr;
     IMFMediaBuffer *buf = nullptr;
@@ -339,9 +338,7 @@ extern "C" moonbit_bytes_t rp_aac_decode(int32_t h, moonbit_bytes_t data) {
     if (buf) buf->Release();
     if (s) s->Release();
   }
-  moonbit_bytes_t out = moonbit_make_bytes((int32_t)(pcm.size() * 2), 0);
-  if (!pcm.empty()) memcpy(out, pcm.data(), pcm.size() * 2);
-  return out;
+  return rp_buf_from(pcm.data(), pcm.size() * 2);
 }
 
 extern "C" void rp_aac_reset(int32_t h) {
@@ -425,11 +422,11 @@ static float rp_ts_fit(const RpTs *t, long a, long b) {
   return xy / sqrtf(xx);
 }
 
-extern "C" moonbit_bytes_t rp_ts_feed(int32_t h, moonbit_bytes_t data, int32_t from, int32_t flush) {
+extern "C" rp_buf_t rp_ts_feed(int32_t h, const uint8_t *data, int64_t data_len, int32_t from, int32_t flush) {
   RpTs *t = rp_ts_of(h);
   std::vector<int16_t> out;
   if (t) {
-    int32_t n = (int32_t)Moonbit_array_length(data);
+    int32_t n = (data && data_len > 0) ? (int32_t)data_len : 0;
     if (from < 0) from = 0;
     const int16_t *p = (const int16_t *)(data + from);
     long frames = from < n ? (n - from) / 4 : 0;
@@ -487,9 +484,7 @@ extern "C" moonbit_bytes_t rp_ts_feed(int32_t h, moonbit_bytes_t data, int32_t f
       }
     }
   }
-  moonbit_bytes_t res = moonbit_make_bytes((int32_t)(out.size() * 2), 0);
-  if (!out.empty()) memcpy(res, out.data(), out.size() * 2);
-  return res;
+  return rp_buf_from(out.data(), out.size() * 2);
 }
 
 // Buffered input frames ahead of the WSOLA output midpoint (HS * (1 - rate) corrects for Hann window center).

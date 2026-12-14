@@ -20,7 +20,7 @@
 #include <deque>
 #include <atomic>
 #include <memory>
-#include "moonbit.h"
+#include "rp_buf.h"
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "mfplat.lib")
@@ -496,17 +496,16 @@ static std::vector<uint8_t> rp_thumb_pixels(const char *path, double ms, int32_t
   return out;
 }
 
-static moonbit_bytes_t rp_copy_bmp(const std::vector<uint8_t> &pixels) {
-  moonbit_bytes_t out = moonbit_make_bytes((int32_t)pixels.size(), 0);
-  if (!pixels.empty()) memcpy(out, pixels.data(), pixels.size());
-  return out;
+static rp_buf_t rp_copy_bmp(const std::vector<uint8_t> &pixels) {
+  return rp_buf_from(pixels.data(), pixels.size());
 }
 
-extern "C" moonbit_bytes_t rp_thumb(moonbit_bytes_t path, double ms, int32_t max_w, int32_t max_h) {
-  return rp_copy_bmp(rp_thumb_pixels((const char *)path, ms, max_w, max_h));
+extern "C" rp_buf_t rp_thumb(const uint8_t *path, int64_t path_len, double ms, int32_t max_w, int32_t max_h) {
+  std::string ps = rp_str(path, path_len);
+  return rp_copy_bmp(rp_thumb_pixels(ps.c_str(), ms, max_w, max_h));
 }
 
-// Single worker owns C++ buffers; MoonBit allocations stay on the UI thread.
+// Single worker owns C++ buffers; rp_buf allocations stay on the UI thread.
 // 1-byte return means pending (0) or unavailable (1); larger returns are a 32-bit BMP.
 struct RpThumbJob {
   std::mutex mutex;
@@ -580,20 +579,20 @@ static void rp_thumb_worker() {
   }
 }
 
-static moonbit_bytes_t rp_thumb_job(const char *path, const char *identity, double ms, int32_t max_w, int32_t max_h,
-                                    int32_t cx, int32_t cy, int32_t cw, int32_t ch) {
+static rp_buf_t rp_thumb_job(const char *path, const char *identity, double ms, int32_t max_w, int32_t max_h,
+                             int32_t cx, int32_t cy, int32_t cw, int32_t ch) {
   RpThumbJob *job = rp_thumb_jobs;
   std::lock_guard<std::mutex> guard(job->mutex);
   std::string key(identity);
   for (auto &entry : job->cache) {
-    if (entry.first == key) return entry.second.empty() ? moonbit_make_bytes(1, 1) : rp_copy_bmp(entry.second);
+    if (entry.first == key) return entry.second.empty() ? rp_buf_fill(1, 1) : rp_copy_bmp(entry.second);
   }
   if (!job->started) {
     try {
       std::thread(rp_thumb_worker).detach();
       job->started = true;
     } catch (...) {
-      return moonbit_make_bytes(1, 1);
+      return rp_buf_fill(1, 1);
     }
   }
   if (!job->busy) {
@@ -609,7 +608,7 @@ static moonbit_bytes_t rp_thumb_job(const char *path, const char *identity, doub
     job->busy = true;
     job->changed.notify_one();
   }
-  return moonbit_make_bytes(1, 0);
+  return rp_buf_fill(1, 0);
 }
 
 extern "C" void rp_thumb_release(void) {
@@ -623,13 +622,18 @@ extern "C" void rp_thumb_release(void) {
   }
 }
 
-extern "C" moonbit_bytes_t rp_clip_thumb(moonbit_bytes_t path, moonbit_bytes_t identity, double ms) {
-  return rp_thumb_job((const char *)path, (const char *)identity, ms, 640, 360, 0, 0, 0, 0);
+extern "C" rp_buf_t rp_clip_thumb(const uint8_t *path, int64_t path_len, const uint8_t *identity, int64_t identity_len,
+                                  double ms) {
+  std::string ps = rp_str(path, path_len);
+  std::string is = rp_str(identity, identity_len);
+  return rp_thumb_job(ps.c_str(), is.c_str(), ms, 640, 360, 0, 0, 0, 0);
 }
 
-extern "C" moonbit_bytes_t rp_crop_thumb(moonbit_bytes_t path, moonbit_bytes_t identity, double ms, int32_t cx, int32_t cy,
-                                         int32_t cw, int32_t ch) {
-  return rp_thumb_job((const char *)path, (const char *)identity, ms, 480, 270, cx, cy, cw, ch);
+extern "C" rp_buf_t rp_crop_thumb(const uint8_t *path, int64_t path_len, const uint8_t *identity, int64_t identity_len,
+                                  double ms, int32_t cx, int32_t cy, int32_t cw, int32_t ch) {
+  std::string ps = rp_str(path, path_len);
+  std::string is = rp_str(identity, identity_len);
+  return rp_thumb_job(ps.c_str(), is.c_str(), ms, 480, 270, cx, cy, cw, ch);
 }
 
 // All timestamps in 100 ns units.
@@ -1045,19 +1049,21 @@ static int32_t rp_concat_run(const char *plan, const char *output) {
   return SUCCEEDED(hr) ? 0 : (int32_t)hr;
 }
 
-extern "C" int32_t rp_concat(moonbit_bytes_t plan, moonbit_bytes_t output) {
-  return rp_concat_run((const char *)plan, (const char *)output);
+extern "C" int32_t rp_concat(const uint8_t *plan, int64_t plan_len, const uint8_t *output, int64_t output_len) {
+  std::string ps = rp_str(plan, plan_len);
+  std::string os = rp_str(output, output_len);
+  return rp_concat_run(ps.c_str(), os.c_str());
 }
 
 static std::atomic<int> rp_concat_phase{0};  // 0 none, 1 joining, 2 done
 static std::atomic<int> rp_concat_code{0};
 
-extern "C" int32_t rp_concat_start(moonbit_bytes_t plan, moonbit_bytes_t output) {
+extern "C" int32_t rp_concat_start(const uint8_t *plan, int64_t plan_len, const uint8_t *output, int64_t output_len) {
   int idle = 0;
   if (!rp_concat_phase.compare_exchange_strong(idle, 1)) return 0;
   rp_join_permille = 0;
   rp_join_stop = false;
-  std::string the_plan((const char *)plan), the_out((const char *)output);
+  std::string the_plan = rp_str(plan, plan_len), the_out = rp_str(output, output_len);
   try {
     std::thread([the_plan, the_out]() {
       int32_t code = -1000;
@@ -1256,14 +1262,16 @@ static double rp_mp4_header_duration(const std::wstring &file) {
   return ms;
 }
 
-extern "C" double rp_duration(moonbit_bytes_t path) {
-  if (rp_is_gif(rp_w((const char *)path))) return rp_gif_duration(rp_w((const char *)path));
-  const double header = rp_mp4_header_duration(rp_w((const char *)path));
+extern "C" double rp_duration(const uint8_t *path, int64_t path_len) {
+  std::string ps = rp_str(path, path_len);
+  std::wstring wp = rp_w(ps.c_str());
+  if (rp_is_gif(wp)) return rp_gif_duration(wp);
+  const double header = rp_mp4_header_duration(wp);
   if (header > 0) return header;
   if (!rp_mf_ready()) return -1;
   IMFSourceReader *reader = nullptr;
   double ms = -1;
-  if (SUCCEEDED(MFCreateSourceReaderFromURL(rp_w((const char *)path).c_str(), nullptr, &reader))) {
+  if (SUCCEEDED(MFCreateSourceReaderFromURL(wp.c_str(), nullptr, &reader))) {
     PROPVARIANT v;
     PropVariantInit(&v);
     if (SUCCEEDED(reader->GetPresentationAttribute((DWORD)MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &v)) && v.vt == VT_UI8)
@@ -1785,9 +1793,9 @@ extern "C" int32_t rp_frame_copy_shown(int32_t stream) {
   return 0;
 }
 
-extern "C" int32_t rp_frame_copy(moonbit_bytes_t path, double ms) {
+extern "C" int32_t rp_frame_copy(const uint8_t *path, int64_t path_len, double ms) {
   if (rp_frame_copying.exchange(1) == 1) return 0;
-  std::string file((const char *)path);
+  std::string file = rp_str(path, path_len);
   try {
     std::thread([file, ms]() {
       bool ok = false;

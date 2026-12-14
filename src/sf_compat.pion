@@ -177,13 +177,7 @@ fn int_to_char(cp : Int) -> Char {
 fn bytes_slice(b : Bytes, start : Int, end : Int) -> Bytes {
   let lo = if start < 0 { 0 } else if start > b.length() { b.length() } else { start }
   let hi = if end < lo { lo } else if end > b.length() { b.length() } else { end }
-  let sb = StringBuilder::new()
-  let mut i = lo
-  while i < hi {
-    sb.write_byte(b[i])
-    i += 1
-  }
-  sb.to_string().to_bytes()
+  b.slice(lo, hi)
 }
 
 fn parse_double_or(s : String, fallback : Double) -> Double {
@@ -194,8 +188,10 @@ fn parse_double_or(s : String, fallback : Double) -> Double {
 }
 
 fn println(s : String) -> Unit {
-  let b = s.to_bytes()
-  c_rp_stdout(bytes_data_ptr(b), b.length().to_int64())
+  match rp_world_slot.w {
+    Some(w) => io_println(w, s)
+    None => ()
+  }
 }
 
 fn dmax(a : Double, b : Double) -> Double {
@@ -440,21 +436,5 @@ fn str_rev_find(s : String, pat : String) -> Option[Int] {
 }
 
 fn str_replace_all(s : String, old : String, rep : String) -> String {
-  if old == "" {
-    return s
-  }
-  let parts = s.split(old)
-  if parts.length() <= 1 {
-    return s
-  }
-  let sb = StringBuilder::new()
-  let mut i = 0
-  while i < parts.length() {
-    if i > 0 {
-      sb.write_string(rep)
-    }
-    sb.write_string(parts[i])
-    i += 1
-  }
-  sb.to_string()
+  s.replace(old, rep)
 }

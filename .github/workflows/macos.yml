@@ -13,6 +13,7 @@ on:
       - 'pion.toml'
       - 'scripts/build-mac.sh'
       - 'scripts/sign-mac.sh'
+      - 'scripts/check-no-moonbit-bridge.sh'
       - '.github/workflows/macos.yml'
   pull_request:
     paths:
@@ -24,6 +25,7 @@ on:
       - 'pion.toml'
       - 'scripts/build-mac.sh'
       - 'scripts/sign-mac.sh'
+      - 'scripts/check-no-moonbit-bridge.sh'
       - '.github/workflows/macos.yml'
 permissions:
   contents: read
@@ -48,6 +50,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: screenreplay
+
+      - name: Check no MoonBit bridge (R1)
+        timeout-minutes: 1
+        run: bash screenreplay/scripts/check-no-moonbit-bridge.sh
 
       - name: Checkout dependencies (invar, pion-packages, pion)
         timeout-minutes: 3

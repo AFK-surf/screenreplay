@@ -14,12 +14,32 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "moonbit.h"
+#include "rp_buf.h"
 
-static wchar_t *rp_wide(const char *utf8) {
-  int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
-  wchar_t *w = (wchar_t *)malloc(sizeof(wchar_t) * (n > 0 ? n : 1));
-  if (n > 0) MultiByteToWideChar(CP_UTF8, 0, utf8, -1, w, n); else w[0] = 0;
+int64_t rp_buf_len(const uint8_t *p) {
+  return p ? (int64_t)(*(const size_t *)(p - 16)) : 0;
+}
+
+void rp_buf_free(uint8_t *p) {
+  if (p) free(p - 16);
+}
+
+static wchar_t *rp_wide_n(const uint8_t *utf8, int64_t len) {
+  size_t slen = rp_cstr_len(utf8, len);
+  if (slen == 0) {
+    wchar_t *w = (wchar_t *)malloc(sizeof(wchar_t));
+    if (w) w[0] = 0;
+    return w;
+  }
+  int n = MultiByteToWideChar(CP_UTF8, 0, (const char *)utf8, (int)slen, NULL, 0);
+  wchar_t *w = (wchar_t *)malloc(sizeof(wchar_t) * (size_t)(n > 0 ? n + 1 : 1));
+  if (!w) return NULL;
+  if (n > 0) {
+    MultiByteToWideChar(CP_UTF8, 0, (const char *)utf8, (int)slen, w, n);
+    w[n] = 0;
+  } else {
+    w[0] = 0;
+  }
   return w;
 }
 
@@ -40,8 +60,9 @@ int32_t rp_square_window(void) {
   return applied;
 }
 
-int32_t rp_launch(moonbit_bytes_t path) {
-  wchar_t *w = rp_wide((const char *)path);
+int32_t rp_launch(const uint8_t *path, int64_t path_len) {
+  wchar_t *w = rp_wide_n(path, path_len);
+  if (!w) return 0;
   INT_PTR result = (INT_PTR)ShellExecuteW(NULL, L"open", w, NULL, NULL, SW_SHOWNORMAL);
   free(w);
   return result > 32;
@@ -49,8 +70,9 @@ int32_t rp_launch(moonbit_bytes_t path) {
 
 // FOF_ALLOWUNDO sends a local file to the Recycle Bin. Never silently fall back
 // to permanent deletion if recycling is unavailable: ask Windows to confirm.
-int32_t rp_recycle(moonbit_bytes_t path) {
-  wchar_t *w = rp_wide((const char *)path);
+int32_t rp_recycle(const uint8_t *path, int64_t path_len) {
+  wchar_t *w = rp_wide_n(path, path_len);
+  if (!w) return ERROR_OUTOFMEMORY;
   size_t n = wcslen(w);
   wchar_t *names = (wchar_t *)calloc(n + 2, sizeof(wchar_t));
   memcpy(names, w, n * sizeof(wchar_t));
@@ -64,175 +86,53 @@ int32_t rp_recycle(moonbit_bytes_t path) {
   return result ? result : (op.fAnyOperationsAborted ? ERROR_CANCELLED : 0);
 }
 
-int32_t rp_take_request(moonbit_bytes_t path) {
-  wchar_t *w = rp_wide((const char *)path);
-  BOOL taken = DeleteFileW(w);
-  free(w);
-  return taken;
+static rp_buf_t rp_bytes(const char *p, int32_t n) {
+  return rp_buf_from(p, n > 0 ? (size_t)n : 0);
 }
 
-static moonbit_bytes_t rp_bytes(const char *p, int32_t n) {
-  moonbit_bytes_t b = moonbit_make_bytes(n, 0);
-  if (n > 0) memcpy(b, p, (size_t)n);
-  return b;
-}
-
-static moonbit_bytes_t rp_list_globs(moonbit_bytes_t dir, const char *const *globs, int n_globs) {
-  size_t cap = 4096, len = 0;
-  char *out = (char *)malloc(cap);
-  for (int g = 0; g < n_globs; g++) {
-    char pattern[2048];
-    snprintf(pattern, sizeof pattern, "%s\\%s", (const char *)dir, globs[g]);
-    wchar_t *w = rp_wide(pattern);
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW(w, &fd);
-    free(w);
-    if (h == INVALID_HANDLE_VALUE) continue;
-    do {
-      if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-      char name[1024];
-      int n = WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, sizeof name, NULL, NULL);
-      if (n <= 1) continue;
-      if (len + (size_t)n + 1 > cap) {
-        cap = (len + n + 1) * 2;
-        char *more = (char *)realloc(out, cap);
-        if (!more) break;
-        out = more;
-      }
-      memcpy(out + len, name, (size_t)n - 1);
-      len += (size_t)n - 1;
-      out[len++] = '\n';
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-  }
-  moonbit_bytes_t b = rp_bytes(out, (int32_t)len);
-  free(out);
-  return b;
-}
-
-moonbit_bytes_t rp_list(moonbit_bytes_t dir) {
-  static const char *const globs[] = {"*.mp4"};
-  return rp_list_globs(dir, globs, 1);
-}
-
-moonbit_bytes_t rp_list_clips(moonbit_bytes_t dir) {
-  static const char *const globs[] = {"*.mp4", "*.gif"};
-  return rp_list_globs(dir, globs, 2);
-}
-
-static HANDLE rp_open(moonbit_bytes_t path) {
-  wchar_t *w = rp_wide((const char *)path);
+static HANDLE rp_open(const uint8_t *path, int64_t path_len) {
+  wchar_t *w = rp_wide_n(path, path_len);
+  if (!w) return INVALID_HANDLE_VALUE;
   HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
                          FILE_ATTRIBUTE_NORMAL, NULL);
   free(w);
   return h;
 }
 
-// Uses GetFileAttributesExW to avoid opening a file handle (AV scan overhead); rejects directories.
-static BOOL rp_attributes(moonbit_bytes_t path, WIN32_FILE_ATTRIBUTE_DATA *a) {
-  wchar_t *w = rp_wide((const char *)path);
-  BOOL ok = GetFileAttributesExW(w, GetFileExInfoStandard, a);
-  free(w);
-  return ok && !(a->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY);
-}
-
-double rp_size(moonbit_bytes_t path) {
-  WIN32_FILE_ATTRIBUTE_DATA a;
-  if (!rp_attributes(path, &a)) return -1.0;
-  return (double)(((ULONGLONG)a.nFileSizeHigh << 32) | a.nFileSizeLow);
-}
-
-double rp_modified(moonbit_bytes_t path) {
-  WIN32_FILE_ATTRIBUTE_DATA a;
-  if (!rp_attributes(path, &a)) return -1.0;
-  ULARGE_INTEGER t;
-  t.LowPart = a.ftLastWriteTime.dwLowDateTime;
-  t.HighPart = a.ftLastWriteTime.dwHighDateTime;
-  return (double)(t.QuadPart / 10000ULL);
-}
-
-moonbit_bytes_t rp_read(moonbit_bytes_t path, double offset, int32_t length) {
-  HANDLE h = rp_open(path);
+rp_buf_t rp_read(const uint8_t *path, int64_t path_len, double offset, int32_t length) {
+  HANDLE h = rp_open(path, path_len);
   if (h == INVALID_HANDLE_VALUE || length <= 0) {
     if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
-    return moonbit_make_bytes(0, 0);
+    return rp_buf_empty();
   }
   LARGE_INTEGER sz;
   if (!GetFileSizeEx(h, &sz)) {
     CloseHandle(h);
-    return moonbit_make_bytes(0, 0);
+    return rp_buf_empty();
   }
   {
     LONGLONG rem = sz.QuadPart - (LONGLONG)offset;
     if (rem <= 0) {
       CloseHandle(h);
-      return moonbit_make_bytes(0, 0);
+      return rp_buf_empty();
     }
     if ((LONGLONG)length > rem) length = (int32_t)rem;
   }
   LARGE_INTEGER at;
   at.QuadPart = (LONGLONG)offset;
-  moonbit_bytes_t b = moonbit_make_bytes(length, 0);
+  rp_buf_t b = rp_buf_alloc((size_t)length);
+  if (!b) {
+    CloseHandle(h);
+    return NULL;
+  }
   DWORD got = 0;
   if ((offset != 0.0 && !SetFilePointerEx(h, at, NULL, FILE_BEGIN)) ||
       !ReadFile(h, b, (DWORD)length, &got, NULL)) {
     got = 0;
   }
   CloseHandle(h);
-  if ((int32_t)got == length) return b;
-  return rp_bytes((const char *)b, (int32_t)got);
-}
-
-// Atomic write via sibling temp file + MoveFileExW so readers/FileSystemWatcher never see partial writes.
-int32_t rp_write(moonbit_bytes_t path, moonbit_bytes_t data) {
-  wchar_t *w = rp_wide((const char *)path);
-  size_t wlen = wcslen(w);
-  size_t tcap = wlen + 48;
-  wchar_t *tmp = (wchar_t *)malloc(tcap * sizeof(wchar_t));
-  DWORD n = (DWORD)Moonbit_array_length(data);
-  if (tmp) {
-    static volatile LONG rp_write_seq = 0;
-    LONG seq = InterlockedIncrement(&rp_write_seq);
-    swprintf(tmp, tcap, L"%ls.%lu.%ld.tmp", w, (unsigned long)GetCurrentProcessId(), (long)seq);
-    HANDLE h = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h != INVALID_HANDLE_VALUE) {
-      DWORD wrote = 0;
-      BOOL ok = WriteFile(h, data, n, &wrote, NULL) && wrote == n;
-      CloseHandle(h);
-      if (ok && MoveFileExW(tmp, w, MOVEFILE_REPLACE_EXISTING)) {
-        free(tmp);
-        free(w);
-        return 1;
-      }
-      DeleteFileW(tmp);
-    }
-    free(tmp);
-  }
-  HANDLE h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-  free(w);
-  if (h == INVALID_HANDLE_VALUE) return 0;
-  DWORD wrote = 0;
-  BOOL ok = WriteFile(h, data, n, &wrote, NULL) && wrote == n;
-  CloseHandle(h);
-  return ok ? 1 : 0;
-}
-
-int32_t rp_mkdirs(moonbit_bytes_t path) {
-  wchar_t *w = rp_wide((const char *)path);
-  int32_t ok = 1;
-  // Skip drive prefix (e.g. "C:\") without reading past short paths.
-  size_t len = wcslen(w);
-  for (wchar_t *p = w + (len < 3 ? len : 3); *p; p++) {
-    if (*p == L'\\' || *p == L'/') {
-      wchar_t c = *p;
-      *p = 0;
-      CreateDirectoryW(w, NULL);
-      *p = c;
-    }
-  }
-  if (!CreateDirectoryW(w, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) ok = 0;
-  free(w);
-  return ok;
+  if ((int32_t)got != length) rp_buf_set_len(b, (size_t)got);
+  return b;
 }
 
 int32_t rp_local_offset(void) {
@@ -248,34 +148,9 @@ int32_t rp_local_offset(void) {
   return (int32_t)(((LONGLONG)b.QuadPart - (LONGLONG)a.QuadPart) / 600000000LL);
 }
 
-double rp_now(void) {
-  FILETIME ft;
-  GetSystemTimePreciseAsFileTime(&ft);
-  ULARGE_INTEGER t;
-  t.LowPart = ft.dwLowDateTime; t.HighPart = ft.dwHighDateTime;
-  double real = (double)(t.QuadPart - 116444736000000000ULL) / 10000.0;
-  // REPLAY_NOW (epoch ms): anchor clock offset for deterministic test/demo runs.
-  static int asked = 0;
-  static double shift = 0.0;
-  if (!asked) {
-    asked = 1;
-    char v[32];
-    DWORD n = GetEnvironmentVariableA("REPLAY_NOW", v, sizeof v);
-    if (n > 0 && n < sizeof v) shift = atof(v) - real;
-  }
-  return real + shift;
-}
-
-void rp_reveal(moonbit_bytes_t path) {
-  char args[2300];
-  snprintf(args, sizeof args, "/select,\"%s\"", (const char *)path);
-  wchar_t *w = rp_wide(args);
-  ShellExecuteW(NULL, L"open", L"explorer.exe", w, NULL, SW_SHOWNORMAL);
-  free(w);
-}
-
-int32_t rp_copy_file(moonbit_bytes_t path) {
-  wchar_t *w = rp_wide((const char *)path);
+int32_t rp_copy_file(const uint8_t *path, int64_t path_len) {
+  wchar_t *w = rp_wide_n(path, path_len);
+  if (!w) return 0;
   size_t n = wcslen(w);
   SIZE_T bytes = sizeof(DROPFILES) + (n + 2) * sizeof(wchar_t);
   HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes);
@@ -313,60 +188,16 @@ int32_t rp_launch_recorder(void) {
   return r > 32;
 }
 
-int32_t rp_rename(moonbit_bytes_t from, moonbit_bytes_t to) {
-  wchar_t *a = rp_wide((const char *)from);
-  wchar_t *b = rp_wide((const char *)to);
-  BOOL ok = MoveFileExW(a, b, MOVEFILE_WRITE_THROUGH);
-  free(a);
-  free(b);
-  return ok ? 1 : 0;
-}
-
-void rp_delete(moonbit_bytes_t path) {
-  wchar_t *w = rp_wide((const char *)path);
-  DeleteFileW(w);
-  free(w);
-}
-
-moonbit_bytes_t rp_exe_dir(void) {
+rp_buf_t rp_exe_dir(void) {
   wchar_t self[MAX_PATH];
   DWORD n = GetModuleFileNameW(NULL, self, MAX_PATH);
-  if (n == 0 || n >= MAX_PATH) return moonbit_make_bytes(0, 0);
+  if (n == 0 || n >= MAX_PATH) return rp_buf_empty();
   wchar_t *slash = wcsrchr(self, L'\\');
   if (slash) *slash = 0;
   int k = WideCharToMultiByte(CP_UTF8, 0, self, -1, NULL, 0, NULL, NULL);
-  moonbit_bytes_t out = moonbit_make_bytes(k > 0 ? k - 1 : 0, 0);
-  if (k > 1) WideCharToMultiByte(CP_UTF8, 0, self, -1, (char *)out, k - 1, NULL, NULL);
+  rp_buf_t out = rp_buf_alloc(k > 0 ? (size_t)(k - 1) : 0);
+  if (out && k > 1) WideCharToMultiByte(CP_UTF8, 0, self, -1, (char *)out, k - 1, NULL, NULL);
   return out;
-}
-
-double rp_dir_size(moonbit_bytes_t dir) {
-  char pattern[2100];
-  snprintf(pattern, sizeof pattern, "%s\\*", (const char *)dir);
-  wchar_t *w = rp_wide(pattern);
-  WIN32_FIND_DATAW fd;
-  HANDLE h = FindFirstFileW(w, &fd);
-  free(w);
-  if (h == INVALID_HANDLE_VALUE) return -1;
-  double total = 0;
-  do {
-    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-      total += (double)fd.nFileSizeHigh * 4294967296.0 + (double)fd.nFileSizeLow;
-  } while (FindNextFileW(h, &fd));
-  FindClose(h);
-  return total;
-}
-
-int32_t rp_append(moonbit_bytes_t path, moonbit_bytes_t data) {
-  wchar_t *w = rp_wide((const char *)path);
-  HANDLE h = CreateFileW(w, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_ALWAYS,
-                         FILE_ATTRIBUTE_NORMAL, NULL);
-  free(w);
-  if (h == INVALID_HANDLE_VALUE) return 0;
-  DWORD wrote = 0;
-  BOOL ok = WriteFile(h, data, (DWORD)Moonbit_array_length(data), &wrote, NULL);
-  CloseHandle(h);
-  return ok ? 1 : 0;
 }
 
 static HWND rp_main_window;
@@ -469,35 +300,15 @@ int32_t rp_animations_off(void) {
   return on ? 0 : 1;
 }
 
-int32_t rp_copy_text(moonbit_bytes_t text) {
-  wchar_t *w = rp_wide((const char *)text);
-  size_t n = (wcslen(w) + 1) * sizeof(wchar_t);
-  int ok = 0;
-  if (OpenClipboard(NULL)) {
-    EmptyClipboard();
-    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, n);
-    void *to = g ? GlobalLock(g) : NULL;
-    if (to) {
-      memcpy(to, w, n);
-      GlobalUnlock(g);
-      ok = SetClipboardData(CF_UNICODETEXT, g) != NULL;
-    }
-    if (g && !ok) GlobalFree(g);
-    CloseClipboard();
-  }
-  free(w);
-  return ok;
-}
-
-static moonbit_bytes_t rp_utf8(const wchar_t *w) {
+static rp_buf_t rp_utf8(const wchar_t *w) {
   int k = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
-  moonbit_bytes_t out = moonbit_make_bytes(k > 0 ? k - 1 : 0, 0);
-  if (k > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, (char *)out, k - 1, NULL, NULL);
+  rp_buf_t out = rp_buf_alloc(k > 0 ? (size_t)(k - 1) : 0);
+  if (out && k > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, (char *)out, k - 1, NULL, NULL);
   return out;
 }
 
 // RtlGetVersion bypasses GetVersionEx manifest lie.
-moonbit_bytes_t rp_windows_version(void) {
+rp_buf_t rp_windows_version(void) {
   typedef LONG(WINAPI * RtlGetVersionFn)(OSVERSIONINFOW *);
   OSVERSIONINFOW v = {sizeof(v)};
   RtlGetVersionFn f = (RtlGetVersionFn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
@@ -506,7 +317,7 @@ moonbit_bytes_t rp_windows_version(void) {
   return rp_utf8(s);
 }
 
-moonbit_bytes_t rp_gpu(void) {
+rp_buf_t rp_gpu(void) {
   DISPLAY_DEVICEW d = {sizeof(d)};
   wchar_t s[512] = L"?";
   for (DWORD i = 0; EnumDisplayDevicesW(NULL, i, &d, 0); i++) {
@@ -530,7 +341,7 @@ extern void *mb_app_hwnd(void);
 extern void *mb_app_hwnd_of(int wid);
 extern void mb_app_wake(void);
 extern void mb_post(const char *channel, const char *json, size_t len, const uint8_t *bytes, size_t blen);
-static void rp_wake_moonbit(void) {
+static void rp_wake_host(void) {
   mb_post("rp.wake", "", 0, NULL, 0);
 }
 static WNDPROC rp_prev_proc;
@@ -542,7 +353,7 @@ static HWND rp_primed_hwnd, rp_hiding_hwnd;
 static LONG_PTR rp_primed_ex;
 static COLORREF rp_bg_rgb = RGB(0x1B, 0x1C, 0x1F);
 
-// On WM_CLOSE, cloak immediately and allow one frame for MoonBit put_away() to release GPU/image caches
+// On WM_CLOSE, cloak immediately and allow one frame for put_away() to release GPU/image caches
 // before rp_resident_hidden() calls ShowWindow(SW_HIDE), since mbui stops ticking hidden windows.
 extern void rp_play_release(void);
 extern void rp_aac_release_all(void);
@@ -628,12 +439,12 @@ static LRESULT CALLBACK rp_resident_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     rp_tray_req_x = (int)(intptr_t)wp;
     rp_tray_req_y = (int)(intptr_t)lp;
     InterlockedIncrement(&rp_tray_req_seq);
-    rp_wake_moonbit();
+    rp_wake_host();
     return 0;
   }
   if (msg == WM_APP + 0x53) {
     InterlockedIncrement(&rp_note_req_seq);
-    rp_wake_moonbit();
+    rp_wake_host();
     return 0;
   }
   if (msg == WM_CLOSE) {
@@ -648,7 +459,7 @@ static LRESULT CALLBACK rp_resident_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
       rp_aac_release_all();
       rp_thumb_release();
       rp_frame_release();
-      rp_wake_moonbit();
+      rp_wake_host();
     }
     return 0;
   }
@@ -657,11 +468,11 @@ static LRESULT CALLBACK rp_resident_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
       rp_show_asked = 1;
       rp_unprime_now(h, 0);
       InterlockedIncrement(&rp_shows);
-      rp_wake_moonbit();
+      rp_wake_host();
     } else if (rp_hiding) {
       rp_cancel_hiding(h);
       InterlockedIncrement(&rp_shows);
-      rp_wake_moonbit();
+      rp_wake_host();
     }
   }
   if (msg == WM_WINDOWPOSCHANGED && !rp_priming) {
@@ -669,7 +480,7 @@ static LRESULT CALLBACK rp_resident_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     if (pos->flags & SWP_SHOWWINDOW) {
       if (rp_hiding) rp_cancel_hiding(h);
       InterlockedIncrement(&rp_shows);
-      rp_wake_moonbit();
+      rp_wake_host();
     }
   }
   return CallWindowProcW(rp_prev_proc, h, msg, wp, lp);
@@ -752,7 +563,7 @@ void rp_hotkey_listen(int32_t on) {
   InterlockedExchange(&rp_hk_listening, on ? 1 : 0);
 }
 
-moonbit_bytes_t rp_hotkey_take(void) {
+rp_buf_t rp_hotkey_take(void) {
   char out[48];
   memcpy(out, rp_hk_said, sizeof out);
   out[sizeof out - 1] = 0;
@@ -891,7 +702,7 @@ int rp_window_state(void) {
   return (GetForegroundWindow() == h ? 1 : 0) | (IsIconic(h) ? 2 : 0) | (IsWindowVisible(h) ? 4 : 0);
 }
 
-moonbit_bytes_t rp_pick_folder(void) {
+rp_buf_t rp_pick_folder(void) {
   HWND h = (HWND)mb_app_hwnd();
   IFileOpenDialog *d = NULL;
   char out[2048];
@@ -916,20 +727,9 @@ moonbit_bytes_t rp_pick_folder(void) {
   return rp_bytes(out, n > 1 ? n - 1 : 0);
 }
 
-int32_t rp_can_write(moonbit_bytes_t dir) {
-  wchar_t *w = rp_wide((const char *)dir);
-  SHCreateDirectoryExW(NULL, w, NULL);
-  wchar_t probe[2100];
-  _snwprintf(probe, 2100, L"%ls\\.replay-write-probe", w);
-  free(w);
-  HANDLE f = CreateFileW(probe, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
-  if (f == INVALID_HANDLE_VALUE) return 0;
-  CloseHandle(f);
-  return 1;
-}
-
-double rp_disk_free(moonbit_bytes_t dir) {
-  wchar_t *w = rp_wide((const char *)dir);
+double rp_disk_free(const uint8_t *dir, int64_t dir_len) {
+  wchar_t *w = rp_wide_n(dir, dir_len);
+  if (!w) return -1.0;
   ULARGE_INTEGER free_bytes;
   BOOL ok = GetDiskFreeSpaceExW(w, &free_bytes, NULL, NULL);
   free(w);

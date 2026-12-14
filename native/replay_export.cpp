@@ -22,7 +22,7 @@
 #include <climits>
 #include <memory>
 #include <cstdlib>
-#include "moonbit.h"
+#include "rp_buf.h"
 #include "wsola.h"
 #include "nvenc_win.h"
 
@@ -1845,15 +1845,19 @@ static void exit_registered() {
 // plan: "path\toffsetMs\ttrimStartMs\tendMs" lines; crops: "ms\tx\ty\tw\th" lines; codec: 0 H264, 1 HEVC, 2 AV1, 3 GIF.
 // quality: -1 encodes to bitrate; 0 low, 1 medium, 2 high at constant quality (NVENC when there is one).
 // Returns 0 started, -1 already running, -2 empty job.
-extern "C" int32_t rp_export_start(moonbit_bytes_t plan, moonbit_bytes_t output, int32_t width, int32_t height, int32_t fps,
-                                   int32_t bitrate, int32_t codec, moonbit_bytes_t crops, double scale, double speed,
+extern "C" int32_t rp_export_start(const uint8_t *plan, int64_t plan_len, const uint8_t *output, int64_t output_len,
+                                   int32_t width, int32_t height, int32_t fps, int32_t bitrate, int32_t codec,
+                                   const uint8_t *crops, int64_t crops_len, double scale, double speed,
                                    int32_t quality) {
   std::lock_guard<std::mutex> lock(mu);
   if (state.load() == 1) return -1;
   if (worker.joinable()) worker.join();
+  std::string plan_s = rp_str(plan, plan_len);
+  std::string out_s = rp_str(output, output_len);
+  std::string crops_s = rp_str(crops, crops_len);
   Job job;
-  job.output = wide((const char *)output);
-  if (!make_job((const char *)plan, (const char *)crops, width, height, fps, bitrate, codec, scale, speed, quality, job)) return -2;
+  job.output = wide(out_s.c_str());
+  if (!make_job(plan_s.c_str(), crops_s.c_str(), width, height, fps, bitrate, codec, scale, speed, quality, job)) return -2;
   cancel.store(false);
   progress.store(0.0);
   failure.store(0);
@@ -1881,10 +1885,12 @@ extern "C" int32_t rp_export_start(moonbit_bytes_t plan, moonbit_bytes_t output,
   return 0;
 }
 
-extern "C" void rp_gif_estimate_start(moonbit_bytes_t plan, int32_t width, int32_t height, int32_t fps, moonbit_bytes_t crops, double scale,
-                                      double speed) {
+extern "C" void rp_gif_estimate_start(const uint8_t *plan, int64_t plan_len, int32_t width, int32_t height, int32_t fps,
+                                      const uint8_t *crops, int64_t crops_len, double scale, double speed) {
+  std::string plan_s = rp_str(plan, plan_len);
+  std::string crops_s = rp_str(crops, crops_len);
   Job job;
-  const bool made = make_job((const char *)plan, (const char *)crops, width, height, fps, 0, kGif, scale, speed, -1, job);
+  const bool made = make_job(plan_s.c_str(), crops_s.c_str(), width, height, fps, 0, kGif, scale, speed, -1, job);
   std::lock_guard<std::mutex> lock(estimate_mu);
   estimate_stop.store(true);
   estimate_gen++;

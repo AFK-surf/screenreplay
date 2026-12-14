@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <stdio.h>
-#include "moonbit.h"
+#include "rp_buf.h"
 
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "windowscodecs.lib")
@@ -189,7 +189,7 @@ bool compose(Gif *g, int k, std::vector<uint8_t> &out) {
   return draw(g, k, out);
 }
 
-moonbit_bytes_t bmp_of(Gif *g, std::vector<uint8_t> &px, int w, int h, int max_w) {
+rp_buf_t bmp_of(Gif *g, std::vector<uint8_t> &px, int w, int h, int max_w) {
   for (size_t i = 0; i < px.size(); i += 4) {
     if (px[i + 3] == 0) px[i] = px[i + 1] = px[i + 2] = 0;
     px[i + 3] = 255;
@@ -213,7 +213,8 @@ moonbit_bytes_t bmp_of(Gif *g, std::vector<uint8_t> &px, int w, int h, int max_w
   }
   const int header = 14 + 40;
   const int size = header + w * h * 4;
-  moonbit_bytes_t b = moonbit_make_bytes(size, 0);
+  rp_buf_t b = rp_buf_alloc((size_t)size);
+  if (!b) return NULL;
   uint8_t *p = (uint8_t *)b;
   p[0] = 'B';
   p[1] = 'M';
@@ -230,32 +231,33 @@ moonbit_bytes_t bmp_of(Gif *g, std::vector<uint8_t> &px, int w, int h, int max_w
   return b;
 }
 
-moonbit_bytes_t bytes_of(const std::string &s) {
-  moonbit_bytes_t b = moonbit_make_bytes((int32_t)s.size(), 0);
-  if (!s.empty()) memcpy(b, s.data(), s.size());
-  return b;
+rp_buf_t bytes_of(const std::string &s) {
+  return rp_buf_str(s);
 }
 
 }
 
-extern "C" moonbit_bytes_t rp_gif_info(moonbit_bytes_t path) {
-  Gif *g = gif_of((const char *)path);
+extern "C" rp_buf_t rp_gif_info(const uint8_t *path, int64_t path_len) {
+  std::string ps = rp_str(path, path_len);
+  Gif *g = gif_of(ps.c_str());
   if (!g) return bytes_of("");
   std::string s = std::to_string(g->w) + " " + std::to_string(g->h);
   for (const GifFrame &f : g->frames) s += " " + std::to_string(f.delay);
   return bytes_of(s);
 }
 
-extern "C" moonbit_bytes_t rp_gif_frame(moonbit_bytes_t path, int32_t k, int32_t max_w) {
-  Gif *g = gif_of((const char *)path);
-  if (!g || k < 0 || k >= (int32_t)g->frames.size()) return moonbit_make_bytes(0, 0);
+extern "C" rp_buf_t rp_gif_frame(const uint8_t *path, int64_t path_len, int32_t k, int32_t max_w) {
+  std::string ps = rp_str(path, path_len);
+  Gif *g = gif_of(ps.c_str());
+  if (!g || k < 0 || k >= (int32_t)g->frames.size()) return rp_buf_empty();
   std::vector<uint8_t> px;
-  if (!compose(g, k, px)) return moonbit_make_bytes(0, 0);
+  if (!compose(g, k, px)) return rp_buf_empty();
   return bmp_of(g, px, g->w, g->h, max_w);
 }
 
-extern "C" void rp_gif_drop(moonbit_bytes_t path) {
-  if (open_gif && open_gif->path == (const char *)path) {
+extern "C" void rp_gif_drop(const uint8_t *path, int64_t path_len) {
+  std::string ps = rp_str(path, path_len);
+  if (open_gif && open_gif->path == ps) {
     delete open_gif;
     open_gif = nullptr;
   }

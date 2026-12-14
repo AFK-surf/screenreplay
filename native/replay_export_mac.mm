@@ -748,15 +748,17 @@ static void gif_estimator_loop() {
 
 }
 
-extern "C" int32_t rp_export_start(moonbit_bytes_t plan, moonbit_bytes_t output, int32_t width, int32_t height, int32_t fps,
-                                   int32_t bitrate, int32_t codec, moonbit_bytes_t crops, double scale, double speed,
+extern "C" int32_t rp_export_start(const uint8_t *plan, int64_t plan_len, const uint8_t *output, int64_t output_len,
+                                   int32_t width, int32_t height, int32_t fps, int32_t bitrate, int32_t codec,
+                                   const uint8_t *crops, int64_t crops_len, double scale, double speed,
                                    int32_t quality) {
   (void)quality;
   std::lock_guard<std::mutex> lock(g_export_mu);
   if (g_export_state.load() == 1) return -1;
 
   ExportJob job;
-  if (!parse_export_job(rp_str(plan), rp_str(crops), width, height, fps, bitrate, codec, scale, speed, rp_str(output), job)) {
+  if (!parse_export_job(rp_str(plan, plan_len), rp_str(crops, crops_len), width, height, fps, bitrate, codec, scale, speed,
+                        rp_str(output, output_len), job)) {
     return -2;
   }
 
@@ -793,10 +795,10 @@ extern "C" int32_t rp_export_start(moonbit_bytes_t plan, moonbit_bytes_t output,
   return 0;
 }
 
-extern "C" void rp_gif_estimate_start(moonbit_bytes_t plan, int32_t width, int32_t height, int32_t fps,
-                                      moonbit_bytes_t crops, double scale, double speed) {
+extern "C" void rp_gif_estimate_start(const uint8_t *plan, int64_t plan_len, int32_t width, int32_t height, int32_t fps,
+                                      const uint8_t *crops, int64_t crops_len, double scale, double speed) {
   ExportJob job;
-  bool valid = parse_export_job(rp_str(plan), rp_str(crops), width, height, fps, 0, kGif, scale, speed, "", job);
+  bool valid = parse_export_job(rp_str(plan, plan_len), rp_str(crops, crops_len), width, height, fps, 0, kGif, scale, speed, "", job);
   std::lock_guard<std::mutex> lock(g_est_mu);
   g_est_stop.store(true);
   if (!valid) {
