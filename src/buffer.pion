@@ -77,6 +77,10 @@ fn purge_now() -> Unit {
     sidecars_drop(seg.path)
   }
   segs.clear()
+  seg_images_forget_all()
+  seg_codecs.clear()
+  tracks_read.clear()
+  hover_deck_close()
   marks.clear()
   marks_read.v = 0.0
   marks_tail.v = ""
@@ -301,7 +305,7 @@ fn load_marks_incremental() -> Bool {
     match parse(lines[i]) {
       Option::Some(codec::Json::Object(o)) => {
         match o.get("at") {
-          Some(codec::Json::Number(at, _)) if at >= purged_before.v => marks.push(at)
+          Some(codec::Json::Number(at, _)) if at >= purged_before.v && !marks_has(at) => marks.push(at)
           _ => ()
         }
       }

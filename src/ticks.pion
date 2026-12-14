@@ -36,6 +36,26 @@ pub struct Tick {
   major : Bool
 }
 
+fn tick_next_kept(at : Double) -> Option[Double] {
+  match axis() {
+    Option::None => Option::Some(at)
+    Option::Some(a) => {
+      if a.ks.is_empty() {
+        return Option::None
+      }
+      let i = ax_find(a, at)
+      if i < 0 {
+        Option::Some(a.ks[0].0)
+      } else if at <= a.ks[i].1 {
+        Option::Some(at)
+      } else if i + 1 < a.ks.length() {
+        Option::Some(a.ks[i + 1].0)
+      } else {
+        Option::None
+      }
+    }
+  }}
+
 fn ticks_in(a : Double, z : Double, step : Double) -> Array[Tick] {
   let out : Array[Tick] = []
   if segs.is_empty() {
@@ -65,8 +85,16 @@ fn ticks_in(a : Double, z : Double, step : Double) -> Array[Tick] {
       }
       let on_major = lt - (lt / major).floor() * major == 0.0
       out.push(Tick::{ at: at, text: text, major: on_major })
+      lt += step
+    } else {
+      match tick_next_kept(at) {
+        Option::Some(next_at) if next_at > at => {
+          let jumped = ((base + next_at + off) / step).ceil() * step
+          lt = if jumped > lt { jumped } else { lt + step }
+        }
+        _ => break
+      }
     }
-    lt += step
   }
   out}
 

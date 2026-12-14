@@ -25,7 +25,9 @@ static bool has_gif_ext(const std::string &path) {
 
 static double gif_duration_ms(const std::string &path) {
   @autoreleasepool {
-    NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
+    NSString *nsPath = [NSString stringWithUTF8String:path.c_str()];
+    if (!nsPath) return -1.0;
+    NSURL *url = [NSURL fileURLWithPath:nsPath];
     if (!url) return -1.0;
     CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, nullptr);
     if (!src) return -1.0;
@@ -60,7 +62,9 @@ static double gif_duration_ms(const std::string &path) {
 static std::vector<uint8_t> gif_first_frame_bmp(const std::string &path, int max_w, int max_h,
                                                 int cx, int cy, int cw, int ch) {
   @autoreleasepool {
-    NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
+    NSString *nsPath = [NSString stringWithUTF8String:path.c_str()];
+    if (!nsPath) return {};
+    NSURL *url = [NSURL fileURLWithPath:nsPath];
     if (!url) return {};
     CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, nullptr);
     if (!src) return {};
@@ -272,6 +276,13 @@ static std::vector<ConcatPart> parse_concat_plan(const std::string &plan) {
     }
     if (!p.path.empty() && p.end_ms > p.trim_ms) out.push_back(std::move(p));
   }
+  if (!out.empty()) {
+    const double first_trim = out[0].trim_ms;
+    for (auto &p : out) {
+      if (p.offset_ms != 0.0) p.offset_ms = std::max(0.0, p.offset_ms - first_trim);
+    }
+    out[0].offset_ms = 0.0;
+  }
   return out;
 }
 
@@ -350,7 +361,9 @@ static int32_t run_passthrough_concat(const std::string &plan_str, const std::st
     AVAssetExportSession *session = [[AVAssetExportSession alloc] initWithAsset:comp
                                                                      presetName:AVAssetExportPresetPassthrough];
     if (!session) return -1003;
-    session.outputURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:out_str.c_str()]];
+    NSString *outNS = [NSString stringWithUTF8String:out_str.c_str()];
+    if (!outNS) return -1003;
+    session.outputURL = [NSURL fileURLWithPath:outNS];
     session.outputFileType = AVFileTypeMPEG4;
     session.shouldOptimizeForNetworkUse = NO;
 
@@ -503,9 +516,9 @@ extern "C" int32_t rp_concat_state(void) { return g_concat_phase.load(); }
 extern "C" double rp_concat_progress(void) { return g_join_permille.load() / 1000.0; }
 
 extern "C" int32_t rp_concat_take(void) {
-  int32_t code = g_concat_code.load();
-  g_concat_phase.store(0);
-  return code;
+  int expected = 2;
+  if (!g_concat_phase.compare_exchange_strong(expected, 0)) return 0;
+  return g_concat_code.load();
 }
 
 extern "C" void rp_concat_cancel(void) { g_join_stop.store(true); }

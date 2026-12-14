@@ -309,12 +309,14 @@ int32_t rp_launch_recorder(void) {
       return [task launchAndReturnError:&err] ? 1 : 0;
     }
 
-    NSArray<NSString *> *bundleCandidates = @[
-      [NSString stringWithUTF8String:(dir + "/ScreenReplay.app").c_str()],
-      [NSString stringWithUTF8String:(dir + "/../../../ScreenReplay.app").c_str()],
-      [NSString stringWithUTF8String:(dir + "/../../../../ScreenReplay.app").c_str()],
-    ];
-    for (NSString *cand in bundleCandidates) {
+    const std::string rawCandidates[] = {
+      dir + "/ScreenReplay.app",
+      dir + "/../../../ScreenReplay.app",
+      dir + "/../../../../ScreenReplay.app",
+    };
+    for (const auto &raw : rawCandidates) {
+      NSString *cand = [NSString stringWithUTF8String:raw.c_str()];
+      if (!cand) continue;
       NSString *stdPath = cand.stringByStandardizingPath;
       BOOL isDir = NO;
       if (stdPath && [fm fileExistsAtPath:stdPath isDirectory:&isDir] && isDir) {

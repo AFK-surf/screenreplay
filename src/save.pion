@@ -285,19 +285,22 @@ fn recorded_bytes(a : Double, b : Double) -> Double {
   data()
   let base = t0()
   let mut bytes = 0.0
-  for s in segs {
-    let from = s.start - base
-    let x = dmax(from, a)
-    let y = dmin(from + s.dur, b)
-    if y > x && s.dur > 0.0 {
-      bytes += s.size * (y - x) / s.dur
+  for sp in clip_spans(a, b) {
+    let (sa, sb) = sp
+    for s in segs {
+      let from = s.start - base
+      let x = dmax(from, sa)
+      let y = dmin(from + s.dur, sb)
+      if y > x && s.dur > 0.0 {
+        bytes += s.size * (y - x) / s.dur
+      }
     }
   }
   bytes}
 
 fn export_bytes() -> Double {
   let (a, b) = (clip_a.get(), clip_b.get())
-  let secs = (b - a) / 1000.0 / export_speed()
+  let secs = clip_out_len() / 1000.0
   if mode() == 0 {
     recorded_bytes(a, b)
   } else if format() == 3 {
@@ -493,7 +496,7 @@ fn save_clip(copy? : Bool) -> Unit {
     say_saved(t("正在保存…"))
     saved_path.set("")
   }
-  follow_concat(out, partial, b - a)}
+  follow_concat(out, partial, signals::untracked(clip_kept))}
 
 // What the saved note says (`saved`), told apart from any said before it (`saved_said_seq`), so that a clipboard
 // answer coming late (saved_said) does not say over it.

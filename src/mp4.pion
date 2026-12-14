@@ -122,10 +122,19 @@ fn mp4_tracks(path : String) -> Array[Mp4Track] {
     Option::None => return []
   }
   let n = b.length()
-  let movie_scale = match mp4_find(b, 0, n, ["mvhd"]) {
-    Option::Some((s, _)) => (if b[s].to_int() == 1 { be32(b, s + 20) } else { be32(b, s + 12) }).to_int()
+  let raw_movie_scale = match mp4_find(b, 0, n, ["mvhd"]) {
+    Option::Some((s, e)) => {
+      if s < e && b[s].to_int() == 1 {
+        if s + 24 <= e { be32(b, s + 20).to_int() } else { 1000 }
+      } else if s + 16 <= e {
+        be32(b, s + 12).to_int()
+      } else {
+        1000
+      }
+    }
     Option::None => 1000
   }
+  let movie_scale = if raw_movie_scale > 0 { raw_movie_scale } else { 1000 }
   let out = []
   for box in mp4_boxes(b, 0, n) {
     let (kind, s, e) = box
@@ -143,7 +152,8 @@ fn mp4_video_codec(path : String) -> String {
   for box in mp4_boxes(b, 0, b.length()) {
     let (kind, s, e) = box
     if kind == "trak" &&
-      mp4_find(b, s, e, ["mdia", "hdlr"]) is Some((hs, _)) &&
+      mp4_find(b, s, e, ["mdia", "hdlr"]) is Some((hs, he)) &&
+      hs + 12 <= he &&
       four(b, hs + 8) == "vide" &&
       mp4_find(b, s, e, ["mdia", "minf", "stbl", "stsd"]) is Some((ds, de)) &&
       ds + 16 <= de {
@@ -164,18 +174,27 @@ fn codec_name(entry : String) -> String {
   }}
 
 fn mp4_trak(b : Bytes, s : Int, e : Int, movie_scale : Int) -> Option[Mp4Track] {
-  guard mp4_find(b, s, e, ["mdia", "mdhd"]) is Option::Some((ms, _)) else { return Option::None }
-  let timescale = (if b[ms].to_int() == 1 { be32(b, ms + 20) } else { be32(b, ms + 12) }).to_int()
+  guard mp4_find(b, s, e, ["mdia", "mdhd"]) is Option::Some((ms, me)) else { return Option::None }
+  guard ms < me else { return Option::None }
+  let timescale = if b[ms].to_int() == 1 {
+    if ms + 24 <= me { be32(b, ms + 20).to_int() } else { 0 }
+  } else if ms + 16 <= me {
+    be32(b, ms + 12).to_int()
+  } else {
+    0
+  }
   guard timescale > 0 else { return Option::None }
   let kind = match mp4_find(b, s, e, ["mdia", "hdlr"]) {
-    Option::Some((hs, _)) => four(b, hs + 8)
-    Option::None => ""
+    Option::Some((hs, he)) if hs + 12 <= he => four(b, hs + 8)
+    _ => ""
   }
   guard mp4_find(b, s, e, ["mdia", "minf", "stbl"]) is Option::Some((ts, te)) else { return Option::None }
   guard mp4_find(b, ts, te, ["stsd"]) is Option::Some((ds, de)) else { return Option::None }
   let entry = ds + 8
   guard entry + 8 <= de else { return Option::None }
-  let entry_end = entry + be32(b, entry).to_int()
+  let entry_len = be32(b, entry).to_int()
+  guard entry_len >= 8 else { return Option::None }
+  let entry_end = imin(de, entry + entry_len)
   let codec = four(b, entry + 4)
   let mut width = 0
   let mut height = 0
@@ -189,14 +208,13 @@ fn mp4_trak(b : Bytes, s : Int, e : Int, movie_scale : Int) -> Option[Mp4Track] 
       rate = timescale
     }
     match mp4_find(b, entry + 36, entry_end, ["esds"]) {
-      Option::Some((cs, ce)) => config = esds_config(b, cs + 4, ce)
-      Option::None => ()
+      Option::Some((cs, ce)) if cs + 4 <= ce => config = esds_config(b, cs + 4, ce)
+      _ => ()
     }
   }
   if kind == "vide" && entry + 8 + 78 <= entry_end {
     width = be16(b, entry + 8 + 24)
     height = be16(b, entry + 8 + 26)
-    // Pass av1C verbatim; AV1 has no SPS crop so shown size equals sample entry size.
     let rec = if codec.starts_with("hv") || codec.starts_with("he") {
       "hvcC"
     } else if codec == "av01" {
@@ -209,25 +227,33 @@ fn mp4_trak(b : Bytes, s : Int, e : Int, movie_scale : Int) -> Option[Mp4Track] 
       Option::None => ()
     }
   }
-  guard mp4_find(b, ts, te, ["stsz"]) is Option::Some((zs, _)) else { return Option::None }
+  guard mp4_find(b, ts, te, ["stsz"]) is Option::Some((zs, ze)) else { return Option::None }
+  guard zs + 12 <= ze else { return Option::None }
   let fixed = be32(b, zs + 4).to_int()
   let count = be32(b, zs + 8).to_int()
+  guard count >= 0 && count <= 10000000 else { return Option::None }
+  if fixed == 0 {
+    guard count <= (ze - (zs + 12)) / 4 else { return Option::None }
+  }
   let size_of = fn(i : Int) { if fixed != 0 { fixed } else { be32(b, zs + 12 + i * 4).to_int() } }
   let dts = Array::make(count, 0L)
   match mp4_find(b, ts, te, ["stts"]) {
-    Option::Some((ss, _)) => {
-      let entries = be32(b, ss + 4).to_int()
+    Option::Some((ss, se)) => {
+      guard ss + 8 <= se else { return Option::None }
+      let entries = imin(be32(b, ss + 4).to_int(), (se - (ss + 8)) / 8)
       let mut i = 0
       let mut t = 0L
-      for k in 0..<entries {
+      for k in 0..<imax(0, entries) {
         let c = be32(b, ss + 8 + k * 8).to_int()
         let d = be32(b, ss + 12 + k * 8)
-        for _ in 0..<c {
-          if i < count {
-            dts[i] = t
-            i = i + 1
-          }
+        let take = imin(imax(0, c), count - i)
+        for _ in 0..<take {
+          dts[i] = t
+          i = i + 1
           t = t + d
+        }
+        if i >= count {
+          break
         }
       }
     }
@@ -235,83 +261,94 @@ fn mp4_trak(b : Bytes, s : Int, e : Int, movie_scale : Int) -> Option[Mp4Track] 
   }
   let pts = dts.copy()
   match mp4_find(b, ts, te, ["ctts"]) {
-    Option::Some((cs, _)) => {
+    Option::Some((cs, ce)) if cs + 8 <= ce => {
       let signed = b[cs].to_int() == 1
-      let entries = be32(b, cs + 4).to_int()
+      let entries = imin(be32(b, cs + 4).to_int(), (ce - (cs + 8)) / 8)
       let mut i = 0
-      for k in 0..<entries {
+      for k in 0..<imax(0, entries) {
         let c = be32(b, cs + 8 + k * 8).to_int()
         let o = if signed { be32s(b, cs + 12 + k * 8) } else { be32(b, cs + 12 + k * 8) }
-        for _ in 0..<c {
-          if i < count {
-            pts[i] = dts[i] + o
-            i = i + 1
-          }
+        let take = imin(imax(0, c), count - i)
+        for _ in 0..<take {
+          pts[i] = dts[i] + o
+          i = i + 1
+        }
+        if i >= count {
+          break
         }
       }
     }
-    Option::None => ()
+    _ => ()
   }
-  // Per MP4 spec, absent stss means all samples are keyframes.
   let key = Array::make(count, true)
   match mp4_find(b, ts, te, ["stss"]) {
-    Option::Some((ks, _)) => {
+    Option::Some((ks, ke)) if ks + 8 <= ke => {
       for fi in 0..<key.length() { key[fi] = false }
-      let entries = be32(b, ks + 4).to_int()
-      for k in 0..<entries {
+      let entries = imin(be32(b, ks + 4).to_int(), (ke - (ks + 8)) / 4)
+      for k in 0..<imax(0, entries) {
         let at = be32(b, ks + 8 + k * 4).to_int() - 1
         if at >= 0 && at < count {
           key[at] = true
         }
       }
     }
-    Option::None => ()
+    _ => ()
   }
   let chunks : Array[Double] = []
   match mp4_find(b, ts, te, ["stco"]) {
-    Option::Some((cs, _)) =>
-      { for k in 0..<be32(b, cs + 4).to_int() {
+    Option::Some((cs, ce)) if cs + 8 <= ce => {
+      let entries = imin(be32(b, cs + 4).to_int(), (ce - (cs + 8)) / 4)
+      for k in 0..<imax(0, entries) {
         chunks.push(be32(b, cs + 8 + k * 4).to_double())
-      } }
-    Option::None =>
+      }
+    }
+    _ =>
       match mp4_find(b, ts, te, ["co64"]) {
-        Option::Some((cs, _)) =>
-          { for k in 0..<be32(b, cs + 4).to_int() {
+        Option::Some((cs, ce)) if cs + 8 <= ce => {
+          let entries = imin(be32(b, cs + 4).to_int(), (ce - (cs + 8)) / 8)
+          for k in 0..<imax(0, entries) {
             chunks.push(be64(b, cs + 8 + k * 8).to_double())
-          } }
-        Option::None => return Option::None
+          }
+        }
+        _ => return Option::None
       }
   }
-  guard mp4_find(b, ts, te, ["stsc"]) is Option::Some((sc, _)) else { return Option::None }
-  let runs = be32(b, sc + 4).to_int()
+  guard mp4_find(b, ts, te, ["stsc"]) is Option::Some((sc, sce)) else { return Option::None }
+  guard sc + 8 <= sce else { return Option::None }
+  let runs = imin(be32(b, sc + 4).to_int(), (sce - (sc + 8)) / 12)
   let at = Array::make(count, 0.0)
   let mut i = 0
-  for r in 0..<runs {
+  for r in 0..<imax(0, runs) {
     let first = be32(b, sc + 8 + r * 12).to_int() - 1
     let per = be32(b, sc + 12 + r * 12).to_int()
+    if first < 0 || per <= 0 {
+      continue
+    }
     let last = if r + 1 < runs {
       be32(b, sc + 8 + (r + 1) * 12).to_int() - 1
     } else {
       chunks.length()
     }
-    for c in first..<imin(last, chunks.length()) {
+    let end_c = imin(last, chunks.length())
+    for c in first..<end_c {
       let mut place = chunks[c]
-      for _ in 0..<per {
-        if i < count {
-          at[i] = place
-          place = place + size_of(i).to_double()
-          i = i + 1
-        }
+      let take = imin(per, count - i)
+      for _ in 0..<take {
+        at[i] = place
+        place = place + size_of(i).to_double()
+        i = i + 1
+      }
+      if i >= count {
+        break
       }
     }
   }
-  // Apply edit list (empty edit media=-1 delays track; positive media skips priming like AAC).
   let mut shift = 0L
   match mp4_find(b, s, e, ["edts", "elst"]) {
-    Option::Some((es, _)) => {
+    Option::Some((es, ee)) if es + 8 <= ee => {
       let v1 = b[es].to_int() == 1
-      let entries = be32(b, es + 4).to_int()
       let step = if v1 { 20 } else { 12 }
+      let entries = imin(be32(b, es + 4).to_int(), (ee - (es + 8)) / step)
       let mut k = 0
       let mut done = false
       while k < entries && !done {
@@ -327,7 +364,7 @@ fn mp4_trak(b : Bytes, s : Int, e : Int, movie_scale : Int) -> Option[Mp4Track] 
         k = k + 1
       }
     }
-    Option::None => ()
+    _ => ()
   }
   let samples = collections::arr_makei(count, fn(k) {
     Mp4Sample::{ pts: pts[k] + shift, dts: dts[k] + shift, at: at[k], size: size_of(k), key: key[k] }

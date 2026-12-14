@@ -17,9 +17,20 @@ struct RpKept {
   uint64_t used = 0;
 };
 
-static RpKept rp_kept[6];
-static std::mutex rp_kept_mu;
-static uint64_t rp_kept_clock = 0;
+struct RpPlayState {
+  RpKept kept[6];
+  std::mutex mu;
+  uint64_t clock = 0;
+  std::vector<std::string> warmed;
+  std::vector<std::string> warm_todo;
+  std::condition_variable warm_wake;
+  bool warm_started = false;
+};
+
+static RpPlayState &play_state() {
+  static RpPlayState *s = new RpPlayState();
+  return *s;
+}
 
 static int rp_play_open_fd(const char *utf8) {
   if (!utf8 || !utf8[0]) return -1;
@@ -34,41 +45,37 @@ static int rp_play_open_fd(const char *utf8) {
   return fd;
 }
 
-// Caller must hold rp_kept_mu.
-static bool rp_kept_put(const std::string &path, int fd) {
+static bool rp_kept_put(RpPlayState &st, const std::string &path, int fd) {
   int slot = 0;
   for (int i = 0; i < 6; i++) {
-    if (rp_kept[i].fd >= 0 && rp_kept[i].path == path) return false;
-    if (rp_kept[i].fd < 0) {
+    if (st.kept[i].fd >= 0 && st.kept[i].path == path) return false;
+    if (st.kept[i].fd < 0) {
       slot = i;
       break;
     }
-    if (rp_kept[i].used < rp_kept[slot].used) slot = i;
+    if (st.kept[i].used < st.kept[slot].used) slot = i;
   }
-  if (rp_kept[slot].fd >= 0) close(rp_kept[slot].fd);
-  rp_kept[slot].path = path;
-  rp_kept[slot].fd = fd;
-  rp_kept[slot].used = ++rp_kept_clock;
+  if (st.kept[slot].fd >= 0) close(st.kept[slot].fd);
+  st.kept[slot].path = path;
+  st.kept[slot].fd = fd;
+  st.kept[slot].used = ++st.clock;
   return true;
 }
 
-static std::vector<std::string> rp_warmed;
-static std::vector<std::string> rp_warm_todo;
-static std::condition_variable rp_warm_wake;
-static bool rp_warm_started = false;
 static std::atomic<int64_t> rp_warm_gen{0};
 
 static void rp_warm_loop() {
   pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+  RpPlayState &st = play_state();
   std::vector<uint8_t> buf(1 << 20);
   for (;;) {
     std::string p;
     int64_t gen = 0;
     {
-      std::unique_lock<std::mutex> lock(rp_kept_mu);
-      rp_warm_wake.wait(lock, [] { return !rp_warm_todo.empty(); });
-      p = rp_warm_todo.back();
-      rp_warm_todo.pop_back();
+      std::unique_lock<std::mutex> lock(st.mu);
+      st.warm_wake.wait(lock, [&] { return !st.warm_todo.empty(); });
+      p = st.warm_todo.back();
+      st.warm_todo.pop_back();
       gen = rp_warm_gen.load();
     }
     int fd = rp_play_open_fd(p.c_str());
@@ -85,8 +92,8 @@ static void rp_warm_loop() {
     }
     bool kept = false;
     {
-      std::lock_guard<std::mutex> lock(rp_kept_mu);
-      kept = rp_kept_put(p, fd);
+      std::lock_guard<std::mutex> lock(st.mu);
+      if (rp_warm_gen.load() == gen) kept = rp_kept_put(st, p, fd);
     }
     if (!kept) close(fd);
   }
@@ -103,19 +110,20 @@ extern "C" rp_buf_t rp_play_read(const uint8_t *path, int64_t path_len, double o
   if (!out) return NULL;
   int32_t total = 0;
   {
-    std::lock_guard<std::mutex> lock(rp_kept_mu);
+    RpPlayState &st = play_state();
+    std::lock_guard<std::mutex> lock(st.mu);
     int fd = -1;
     for (int i = 0; i < 6; i++) {
-      if (rp_kept[i].fd >= 0 && rp_kept[i].path == p) {
-        fd = rp_kept[i].fd;
-        rp_kept[i].used = ++rp_kept_clock;
+      if (st.kept[i].fd >= 0 && st.kept[i].path == p) {
+        fd = st.kept[i].fd;
+        st.kept[i].used = ++st.clock;
         break;
       }
     }
     if (fd < 0) {
       int o = rp_play_open_fd(p.c_str());
       if (o >= 0) {
-        rp_kept_put(p, o);
+        rp_kept_put(st, p, o);
         fd = o;
       }
     }
@@ -140,37 +148,39 @@ extern "C" rp_buf_t rp_play_read(const uint8_t *path, int64_t path_len, double o
 extern "C" void rp_play_warm(const uint8_t *path, int64_t path_len) {
   std::string p = rp_str(path, path_len);
   if (p.empty()) return;
-  std::lock_guard<std::mutex> lock(rp_kept_mu);
-  for (const auto &w : rp_warmed) {
+  RpPlayState &st = play_state();
+  std::lock_guard<std::mutex> lock(st.mu);
+  for (const auto &w : st.warmed) {
     if (w == p) return;
   }
-  rp_warmed.push_back(p);
-  if (rp_warmed.size() > 64) rp_warmed.erase(rp_warmed.begin());
-  rp_warm_todo.push_back(p);
-  if (rp_warm_todo.size() > 3) rp_warm_todo.erase(rp_warm_todo.begin());
+  st.warmed.push_back(p);
+  if (st.warmed.size() > 64) st.warmed.erase(st.warmed.begin());
+  st.warm_todo.push_back(p);
+  if (st.warm_todo.size() > 3) st.warm_todo.erase(st.warm_todo.begin());
   rp_warm_gen.fetch_add(1);
-  if (!rp_warm_started) {
-    rp_warm_started = true;
+  if (!st.warm_started) {
+    st.warm_started = true;
     try {
       std::thread(rp_warm_loop).detach();
     } catch (...) {
-      rp_warm_started = false;
-      rp_warm_todo.clear();
+      st.warm_started = false;
+      st.warm_todo.clear();
     }
   }
-  rp_warm_wake.notify_one();
+  st.warm_wake.notify_one();
 }
 
 extern "C" void rp_play_release(void) {
-  std::lock_guard<std::mutex> lock(rp_kept_mu);
-  for (auto &k : rp_kept) {
+  RpPlayState &st = play_state();
+  std::lock_guard<std::mutex> lock(st.mu);
+  for (auto &k : st.kept) {
     if (k.fd >= 0) close(k.fd);
     k.fd = -1;
     k.path.clear();
     k.used = 0;
   }
-  rp_warmed.clear();
-  rp_warm_todo.clear();
+  st.warmed.clear();
+  st.warm_todo.clear();
   rp_warm_gen.fetch_add(1);
 }
 

@@ -159,6 +159,15 @@ std::wstring stem_of(const std::wstring &path) {
 bool load_thumbs(const std::wstring &file, std::vector<Thumb> &out) {
   FILE *f = _wfopen(file.c_str(), L"rb");
   if (!f) return false;
+  if (_fseeki64(f, 0, SEEK_END) != 0) {
+    fclose(f);
+    return false;
+  }
+  int64_t fsz = _ftelli64(f);
+  if (fsz < 8 || _fseeki64(f, 0, SEEK_SET) != 0) {
+    fclose(f);
+    return false;
+  }
   bool ok = false;
   char magic[4];
   uint32_t n = 0;
@@ -174,7 +183,10 @@ bool load_thumbs(const std::wstring &file, std::vector<Thumb> &out) {
       }
       t.off = _ftelli64(f);
       t.len = len;
-      if (_fseeki64(f, len, SEEK_CUR) != 0) ok = false;
+      if (t.off < 0 || (int64_t)len > fsz - t.off || _fseeki64(f, len, SEEK_CUR) != 0) {
+        ok = false;
+        break;
+      }
       out.push_back(std::move(t));
     }
   }
@@ -183,11 +195,11 @@ bool load_thumbs(const std::wstring &file, std::vector<Thumb> &out) {
   return ok && !out.empty();
 }
 
-void save_cache(const std::wstring &stem, std::vector<Thumb> &thumbs, std::wstring *saved_as) {
-  if (cache_dir.empty() || stem.empty() || thumbs.empty()) return;
-  CreateDirectoryW(cache_dir.c_str(), nullptr);
-  std::wstring file = cache_dir + L"\\" + stem + L".thumbs";
-  std::wstring tmp = file + L".tmp";
+void save_cache(const std::wstring &cdir, const std::wstring &stem, std::vector<Thumb> &thumbs, std::wstring *saved_as) {
+  if (cdir.empty() || stem.empty() || thumbs.empty()) return;
+  CreateDirectoryW(cdir.c_str(), nullptr);
+  std::wstring file = cdir + L"\\" + stem + L".thumbs";
+  std::wstring tmp = file + L".tmp." + std::to_wstring(GetCurrentThreadId());
   FILE *f = _wfopen(tmp.c_str(), L"wb");
   if (!f) return;
   uint32_t n = (uint32_t)thumbs.size();
@@ -202,7 +214,7 @@ void save_cache(const std::wstring &stem, std::vector<Thumb> &thumbs, std::wstri
     if (len) fwrite(t.jpeg.data(), 1, len, f);
   }
   bool ok = ferror(f) == 0;
-  fclose(f);
+  if (fclose(f) != 0) ok = false;
   forget_open(file);
   if (ok && MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) {
     for (size_t k = 0; k < thumbs.size(); k++) {
@@ -258,9 +270,8 @@ std::vector<uint8_t> encode_jpeg(IWICImagingFactory *wic, const std::vector<uint
 }
 
 // BT.709 video-range NV12 -> BGR box downscale.
-std::vector<uint8_t> shrink_nv12(const BYTE *data, LONG pitch, int rows, int fw, int fh, int w, int h) {
+std::vector<uint8_t> shrink_nv12(const BYTE *data, const BYTE *uv, LONG pitch, int fw, int fh, int w, int h) {
   std::vector<uint8_t> out((size_t)w * h * 3);
-  const BYTE *uv = data + (ptrdiff_t)pitch * rows;
   auto clamp = [](double v) { return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v + 0.5); };
   for (int y = 0; y < h; y++) {
     int y0 = (int)((int64_t)y * fh / h), y1 = (int)((int64_t)(y + 1) * fh / h);
@@ -290,24 +301,32 @@ std::vector<uint8_t> shrink_nv12(const BYTE *data, LONG pitch, int rows, int fw,
   return out;
 }
 
-// Concurrency budget: up to 3 decoders <=1440p, or 1 at 4K (software 4K HEVC decoders use hundreds of MB each).
-std::mutex room_mu;
-std::condition_variable room_cv;
-int room_free = 3;
+struct RoomState {
+  std::mutex mu;
+  std::condition_variable cv;
+  int free = 3;
+};
+
+static RoomState &room_state() {
+  static RoomState *s = new RoomState();
+  return *s;
+}
 
 struct Room {
   int n;
   explicit Room(int want) : n(want) {
-    std::unique_lock<std::mutex> lock(room_mu);
-    room_cv.wait(lock, [&] { return room_free >= n; });
-    room_free -= n;
+    RoomState &rs = room_state();
+    std::unique_lock<std::mutex> lock(rs.mu);
+    rs.cv.wait(lock, [&] { return rs.free >= n; });
+    rs.free -= n;
   }
   ~Room() {
+    RoomState &rs = room_state();
     {
-      std::lock_guard<std::mutex> lock(room_mu);
-      room_free += n;
+      std::lock_guard<std::mutex> lock(rs.mu);
+      rs.free += n;
     }
-    room_cv.notify_all();
+    rs.cv.notify_all();
   }
 };
 
@@ -657,9 +676,11 @@ Made make_thumbs(IWICImagingFactory *wic, GpuIndexer *gpu, const std::wstring &p
     if (!fw || !fh) break;
     room.reset(new Room(!(gpu && gpu->manager) && (uint64_t)fw * fh > 2560ull * 1440ull ? 3 : 1));
     int w = kThumbW, h = (int)((int64_t)kThumbW * fh / fw);
+    if (h < 1) h = 1;
     if (h > kThumbH) {
       h = kThumbH;
       w = (int)((int64_t)kThumbH * fw / fh);
+      if (w < 1) w = 1;
     }
     LONGLONG last = -1;
     LONGLONG end = (LONGLONG)(dur_ms * 10000.0);
@@ -729,13 +750,25 @@ Made make_thumbs(IWICImagingFactory *wic, GpuIndexer *gpu, const std::wstring &p
         DWORD len = 0;
         LONG pitch = stride;
         bool locked2d = SUCCEEDED(buffer->QueryInterface(IID_PPV_ARGS(&surface))) && SUCCEEDED(surface->Lock2D(&data, &pitch));
+        const BYTE *y_ptr = data;
+        const BYTE *uv_ptr = nullptr;
         if (!locked2d && SUCCEEDED(buffer->Lock(&data, nullptr, &len))) {
           if (pitch == 0) pitch = (LONG)sw;
-          // bottom-up buffer
-          if (pitch < 0) data += (size_t)(sh - 1) * (size_t)(-pitch);
+          if (pitch < 0) {
+            size_t ap = (size_t)(-pitch);
+            UINT32 uv_rows = sh / 2;
+            y_ptr = data + (size_t)(sh - 1) * ap;
+            uv_ptr = data + (size_t)sh * ap + (size_t)(uv_rows > 1 ? uv_rows - 1 : 0) * ap;
+          } else {
+            y_ptr = data;
+            uv_ptr = data + (ptrdiff_t)pitch * (ptrdiff_t)sh;
+          }
+        } else if (locked2d && data) {
+          y_ptr = data;
+          uv_ptr = data + (ptrdiff_t)pitch * (ptrdiff_t)sh;
         }
-        if (data) {
-          auto sw_bgr = shrink_nv12(data, pitch, (int)sh, (int)fw, (int)fh, w, h);
+        if (data && uv_ptr) {
+          auto sw_bgr = shrink_nv12(y_ptr, uv_ptr, pitch, (int)fw, (int)fh, w, h);
           if (locked2d) surface->Unlock2D();
           else buffer->Unlock();
           Thumb t;
@@ -810,14 +843,19 @@ void worker() {
         work.wait(lock);
       }
     }
+    std::wstring cdir;
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      cdir = cache_dir;
+    }
     std::vector<Thumb> thumbs;
     std::wstring file;
     std::wstring beside = path.size() > 4 ? path.substr(0, path.size() - 4) + L".thumbs" : L"";
     bool cached = !stem.empty() && !beside.empty() && load_thumbs(beside, thumbs);
     if (cached) {
       file = beside;
-    } else if (!stem.empty() && !cache_dir.empty()) {
-      std::wstring kept = cache_dir + L"\\" + stem + L".thumbs";
+    } else if (!stem.empty() && !cdir.empty()) {
+      std::wstring kept = cdir + L"\\" + stem + L".thumbs";
       thumbs.clear();
       cached = load_thumbs(kept, thumbs);
       if (cached) file = kept;
@@ -843,7 +881,7 @@ void worker() {
         continue;
       }
     }
-    if (ok && !cached) save_cache(stem, thumbs, &file);
+    if (ok && !cached) save_cache(cdir, stem, thumbs, &file);
     std::wstring gone;
     {
       std::lock_guard<std::mutex> lock(mu);

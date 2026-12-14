@@ -152,6 +152,7 @@ fn let_go_while_hidden() -> Unit {
 
 fn put_away() -> Unit {
   set_playing(false)
+  hotkey_stop()
   close_menu()
   window_options_open.set(false)
   if export_out.untracked() == "" {

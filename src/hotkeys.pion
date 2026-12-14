@@ -63,7 +63,7 @@ fn hotkey_listen(v : view::View, which : String) -> Unit {
   hk_note_which.set(which)
   hk_note_text.set("")
   hk_listening.set(which)
-  rp_write(cstr(hotkey_capture_file()), cstr("1")) |> ignore
+  rp_write(cstr(hotkey_capture_file()), "1".to_bytes()) |> ignore
   rp_hotkey_listen(1)
   hotkey_wait(v)}
 

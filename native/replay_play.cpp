@@ -9,6 +9,7 @@
 #include <string.h>
 #include <vector>
 #include <string>
+#include <atomic>
 #include <thread>
 #include "rp_buf.h"
 
@@ -23,9 +24,22 @@ struct RpKept {
   ULONGLONG used;
 };
 
-static RpKept rp_kept[6];
-static SRWLOCK rp_kept_lock = SRWLOCK_INIT;
-static ULONGLONG rp_kept_clock;
+struct RpPlayState {
+  RpKept kept[6] = {};
+  SRWLOCK lock = SRWLOCK_INIT;
+  ULONGLONG clock = 0;
+  std::vector<std::string> warmed;
+  std::vector<std::string> warm_todo;
+  CONDITION_VARIABLE warm_wake = CONDITION_VARIABLE_INIT;
+  bool warm_started = false;
+};
+
+static RpPlayState &play_state() {
+  static RpPlayState *s = new RpPlayState();
+  return *s;
+}
+
+static std::atomic<LONG> rp_warm_gen{0};
 
 static HANDLE rp_play_open(const char *utf8) {
   int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
@@ -36,21 +50,20 @@ static HANDLE rp_play_open(const char *utf8) {
                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 }
 
-// Caller must hold rp_kept_lock.
-static bool rp_kept_put(const std::string &path, HANDLE h) {
+static bool rp_kept_put(RpPlayState &st, const std::string &path, HANDLE h) {
   int slot = 0;
   for (int i = 0; i < 6; i++) {
-    if (rp_kept[i].h && rp_kept[i].path == path) return false;
-    if (!rp_kept[i].h) {
+    if (st.kept[i].h && st.kept[i].path == path) return false;
+    if (!st.kept[i].h) {
       slot = i;
       break;
     }
-    if (rp_kept[i].used < rp_kept[slot].used) slot = i;
+    if (st.kept[i].used < st.kept[slot].used) slot = i;
   }
-  if (rp_kept[slot].h) CloseHandle(rp_kept[slot].h);
-  rp_kept[slot].path = path;
-  rp_kept[slot].h = h;
-  rp_kept[slot].used = ++rp_kept_clock;
+  if (st.kept[slot].h) CloseHandle(st.kept[slot].h);
+  st.kept[slot].path = path;
+  st.kept[slot].h = h;
+  st.kept[slot].used = ++st.clock;
   return true;
 }
 
@@ -59,102 +72,98 @@ extern "C" rp_buf_t rp_play_read(const uint8_t *path, int64_t path_len, double o
   rp_buf_t out = rp_buf_alloc((size_t)length);
   if (!out) return NULL;
   std::string p = rp_str(path, path_len);
+  RpPlayState &st = play_state();
   HANDLE h = nullptr;
-  AcquireSRWLockExclusive(&rp_kept_lock);
+  AcquireSRWLockExclusive(&st.lock);
   for (int i = 0; i < 6; i++) {
-    if (rp_kept[i].h && rp_kept[i].path == p) {
-      h = rp_kept[i].h;
-      rp_kept[i].used = ++rp_kept_clock;
+    if (st.kept[i].h && st.kept[i].path == p) {
+      h = st.kept[i].h;
+      st.kept[i].used = ++st.clock;
       break;
     }
   }
   if (!h) {
     HANDLE o = rp_play_open(p.c_str());
     if (o != INVALID_HANDLE_VALUE) {
-      rp_kept_put(p, o);
+      rp_kept_put(st, p, o);
       h = o;
     }
   }
   DWORD got = 0;
   if (h) {
     OVERLAPPED at = {};
-    ULONGLONG off = (ULONGLONG)offset;
+    ULONGLONG off = offset > 0.0 ? (ULONGLONG)offset : 0;
     at.Offset = (DWORD)off;
     at.OffsetHigh = (DWORD)(off >> 32);
     if (!ReadFile(h, out, (DWORD)length, &got, &at)) got = 0;
   }
-  ReleaseSRWLockExclusive(&rp_kept_lock);
+  ReleaseSRWLockExclusive(&st.lock);
   if ((int32_t)got != length) rp_buf_set_len(out, (size_t)got);
   return out;
 }
 
-static std::vector<std::string> rp_warmed;
-
-// Single persistent warmup thread (process-lifetime so hiding the window never blocks on I/O).
-static std::vector<std::string> rp_warm_todo;
-static CONDITION_VARIABLE rp_warm_wake = CONDITION_VARIABLE_INIT;
-static bool rp_warm_started;
-static volatile LONG rp_warm_gen;
-
 static void rp_warm_loop() {
+  RpPlayState &st = play_state();
   std::vector<uint8_t> buf(1 << 20);
   for (;;) {
-    AcquireSRWLockExclusive(&rp_kept_lock);
-    while (rp_warm_todo.empty()) SleepConditionVariableSRW(&rp_warm_wake, &rp_kept_lock, INFINITE, 0);
-    std::string p = rp_warm_todo.back();
-    rp_warm_todo.pop_back();
-    LONG gen = rp_warm_gen;
-    ReleaseSRWLockExclusive(&rp_kept_lock);
+    AcquireSRWLockExclusive(&st.lock);
+    while (st.warm_todo.empty()) SleepConditionVariableSRW(&st.warm_wake, &st.lock, INFINITE, 0);
+    std::string p = st.warm_todo.back();
+    st.warm_todo.pop_back();
+    LONG gen = rp_warm_gen.load();
+    ReleaseSRWLockExclusive(&st.lock);
     HANDLE h = rp_play_open(p.c_str());
     if (h == INVALID_HANDLE_VALUE) continue;
     DWORD got = 0;
-    while (rp_warm_gen == gen && ReadFile(h, buf.data(), (DWORD)buf.size(), &got, nullptr) && got > 0) {
+    while (rp_warm_gen.load() == gen && ReadFile(h, buf.data(), (DWORD)buf.size(), &got, nullptr) && got > 0) {
     }
-    AcquireSRWLockExclusive(&rp_kept_lock);
-    bool kept = rp_kept_put(p, h);
-    ReleaseSRWLockExclusive(&rp_kept_lock);
+    AcquireSRWLockExclusive(&st.lock);
+    bool kept = false;
+    if (rp_warm_gen.load() == gen) kept = rp_kept_put(st, p, h);
+    ReleaseSRWLockExclusive(&st.lock);
     if (!kept) CloseHandle(h);
   }
 }
 
 extern "C" void rp_play_warm(const uint8_t *path, int64_t path_len) {
   std::string p = rp_str(path, path_len);
-  AcquireSRWLockExclusive(&rp_kept_lock);
+  RpPlayState &st = play_state();
+  AcquireSRWLockExclusive(&st.lock);
   bool there = false;
-  for (auto &w : rp_warmed) there = there || w == p;
+  for (auto &w : st.warmed) there = there || w == p;
   if (!there) {
-    rp_warmed.push_back(p);
-    if (rp_warmed.size() > 64) rp_warmed.erase(rp_warmed.begin());
-    rp_warm_todo.push_back(p);
-    if (rp_warm_todo.size() > 3) rp_warm_todo.erase(rp_warm_todo.begin());
-    InterlockedIncrement(&rp_warm_gen);
-    if (!rp_warm_started) {
-      rp_warm_started = true;
+    st.warmed.push_back(p);
+    if (st.warmed.size() > 64) st.warmed.erase(st.warmed.begin());
+    st.warm_todo.push_back(p);
+    if (st.warm_todo.size() > 3) st.warm_todo.erase(st.warm_todo.begin());
+    rp_warm_gen.fetch_add(1);
+    if (!st.warm_started) {
+      st.warm_started = true;
       try {
         std::thread(rp_warm_loop).detach();
       } catch (...) {
-        rp_warm_started = false;
-        rp_warm_todo.clear();
+        st.warm_started = false;
+        st.warm_todo.clear();
       }
     }
-    WakeConditionVariable(&rp_warm_wake);
+    WakeConditionVariable(&st.warm_wake);
   }
-  ReleaseSRWLockExclusive(&rp_kept_lock);
+  ReleaseSRWLockExclusive(&st.lock);
 }
 
-// Release cached handles so recorder-deleted segments (FILE_SHARE_DELETE) can reclaim disk space.
 extern "C" void rp_play_release(void) {
-  AcquireSRWLockExclusive(&rp_kept_lock);
-  for (auto &k : rp_kept) {
+  RpPlayState &st = play_state();
+  AcquireSRWLockExclusive(&st.lock);
+  for (auto &k : st.kept) {
     if (k.h) CloseHandle(k.h);
     k.h = nullptr;
     k.path.clear();
     k.used = 0;
   }
-  rp_warmed.clear();
-  rp_warm_todo.clear();
-  InterlockedIncrement(&rp_warm_gen);
-  ReleaseSRWLockExclusive(&rp_kept_lock);
+  st.warmed.clear();
+  st.warm_todo.clear();
+  rp_warm_gen.fetch_add(1);
+  ReleaseSRWLockExclusive(&st.lock);
 }
 
 struct RpAac {

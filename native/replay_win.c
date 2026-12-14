@@ -75,6 +75,10 @@ int32_t rp_recycle(const uint8_t *path, int64_t path_len) {
   if (!w) return ERROR_OUTOFMEMORY;
   size_t n = wcslen(w);
   wchar_t *names = (wchar_t *)calloc(n + 2, sizeof(wchar_t));
+  if (!names) {
+    free(w);
+    return ERROR_OUTOFMEMORY;
+  }
   memcpy(names, w, n * sizeof(wchar_t));
   free(w);
   SHFILEOPSTRUCTW op = {0};
@@ -110,8 +114,9 @@ rp_buf_t rp_read(const uint8_t *path, int64_t path_len, double offset, int32_t l
     CloseHandle(h);
     return rp_buf_empty();
   }
+  LONGLONG off = offset > 0.0 ? (LONGLONG)offset : 0;
   {
-    LONGLONG rem = sz.QuadPart - (LONGLONG)offset;
+    LONGLONG rem = sz.QuadPart - off;
     if (rem <= 0) {
       CloseHandle(h);
       return rp_buf_empty();
@@ -119,14 +124,14 @@ rp_buf_t rp_read(const uint8_t *path, int64_t path_len, double offset, int32_t l
     if ((LONGLONG)length > rem) length = (int32_t)rem;
   }
   LARGE_INTEGER at;
-  at.QuadPart = (LONGLONG)offset;
+  at.QuadPart = off;
   rp_buf_t b = rp_buf_alloc((size_t)length);
   if (!b) {
     CloseHandle(h);
     return NULL;
   }
   DWORD got = 0;
-  if ((offset != 0.0 && !SetFilePointerEx(h, at, NULL, FILE_BEGIN)) ||
+  if ((off != 0 && !SetFilePointerEx(h, at, NULL, FILE_BEGIN)) ||
       !ReadFile(h, b, (DWORD)length, &got, NULL)) {
     got = 0;
   }
@@ -141,7 +146,10 @@ int32_t rp_launch_recorder(void) {
   if (n == 0 || n >= MAX_PATH) return 0;
   wchar_t *slash = wcsrchr(self, L'\\');
   if (!slash) return 0;
-  wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - self), L"ScreenReplay.exe");
+  const wchar_t *exe = L"ScreenReplay.exe";
+  size_t left = (size_t)(MAX_PATH - (slash + 1 - self));
+  if (wcslen(exe) + 1 > left) return 0;
+  if (wcscpy_s(slash + 1, left, exe) != 0) return 0;
   INT_PTR r = (INT_PTR)ShellExecuteW(NULL, L"open", self, L"--background", NULL, SW_SHOWNORMAL);
   return r > 32;
 }
@@ -448,7 +456,7 @@ static void rp_hk_key(WPARAM vk) {
       (vk >= VK_LSHIFT && vk <= VK_RMENU) || vk == VK_CAPITAL || vk == VK_NUMLOCK) return;
   int ctrl = GetKeyState(VK_CONTROL) < 0, alt = GetKeyState(VK_MENU) < 0, shift = GetKeyState(VK_SHIFT) < 0;
   int win = GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0;
-  char said[48];
+  char said[48] = {0};
   char buf[8];
   const char *name = rp_hk_key_name(vk, buf);
   if (!ctrl && !alt && !shift && !win && vk == VK_ESCAPE) {

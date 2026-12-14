@@ -25,6 +25,8 @@ test "ffi_rp atomic write, native rp_read, rp_buf roundtrip, and sf_compat helpe
   assert_true(rp_list(cstr(tmp_root)).length() == 0, "rp_list without World returns empty")
   assert_true(rp_exe_dir() == "", "rp_exe_dir without World is empty")
   assert_true(rp_disk_free(cstr(tmp_root)) == -1.0, "rp_disk_free without World returns -1")
+  assert_true(!rp_dir_exists(tmp_root), "rp_dir_exists without World returns false")
+  rp_delete(cstr(f1))
 }
 
 // The std/os and std/fs answers behind rp_exe_dir, rp_local_offset_now and rp_disk_free (the slot set back as it was).
@@ -40,9 +42,13 @@ test "rp_exe_dir, rp_local_offset_now and rp_disk_free with World" (w : World) {
   let free = rp_disk_free(cstr(tmp_root))
   assert_true(free > 0.0, "rp_disk_free of the temp folder")
   // a folder not there yet: the disk of the nearest folder of it that is (as the Buffer folder before it is made)
-  let missing = rp_disk_free(cstr(pjoin(pjoin(tmp_root, "sr-wave2-no-such-dir"), "deeper")))
+  let missing_path = pjoin(pjoin(tmp_root, "sr-wave2-no-such-dir"), "deeper")
+  let missing = rp_disk_free(cstr(missing_path))
   assert_true(missing > 0.0, "rp_disk_free of a folder not there yet: its nearest parent's disk")
   assert_true(rp_disk_free(cstr("")) == -1.0, "rp_disk_free of no path")
+  assert_true(rp_dir_exists(tmp_root), "rp_dir_exists for existing temp dir")
+  assert_true(rp_size(cstr(tmp_root)) == -1.0, "rp_size of dir is -1")
+  assert_true(!rp_dir_exists(missing_path), "rp_dir_exists for missing dir")
   rp_world_slot.w = was
 }
 
