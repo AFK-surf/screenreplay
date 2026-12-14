@@ -44,6 +44,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   PION_SHA: 10885a6af82d5d7419b6044b594b8f5b89429fbd
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
   PION_TOOLCHAIN_SHA256: |
     darwin-arm64 ba4cd8df0f5f3f0bb64e18d3835a3741995bae95d393ec6a07b69b50096b6242
     windows-x86_64 5abcedf48c0965914bdc93dfe695e8f2510de98afd414538a841adb1c1511b19
@@ -91,7 +94,29 @@ jobs:
           git -C pion fetch --depth 1 -q origin "$PION_SHA"
           git -C pion checkout -q FETCH_HEAD
 
-      - uses: actions/setup-dotnet@v4
+      # (the .NET 10 SDK, ~340 MB, is not on windows-2022: kept in a folder of its own and restored from main's cache instead
+      # of downloaded on every run; a fixed key, so every run builds with the same SDK until the key's -vN is raised)
+      - name: Restore the .NET 10 SDK
+        id: dotnet-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}\dotnet
+          key: dotnet-sdk-win-x64-10.0-v1
+
+      - name: Use the restored .NET 10 SDK
+        if: steps.dotnet-cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'dotnet'
+          if (-not (Test-Path (Join-Path $dir 'dotnet.exe'))) { throw "restored .NET SDK lacks dotnet.exe" }
+          "DOTNET_ROOT=$dir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install the .NET 10 SDK
+        if: steps.dotnet-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}\dotnet
         with:
           dotnet-version: 10.0.x
 
@@ -210,7 +235,16 @@ jobs:
         shell: pwsh
         env:
           PION_CACHE_DIR: ${{ runner.temp }}\pion-cas
-        run: .\screenreplay\scripts\build.ps1 -StageDir screenreplay\out-setup-stage\stage
+        # (-Test: the viewer regression tests run right after the viewer's build, in its one Visual Studio shell and
+        # while dotnet publish still runs beside it; their objects then go into the pion CAS saved below)
+        run: .\screenreplay\scripts\build.ps1 -StageDir screenreplay\out-setup-stage\stage -Test
+
+      - name: Save the .NET 10 SDK
+        if: github.ref == 'refs/heads/main' && steps.dotnet-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}\dotnet
+          key: dotnet-sdk-win-x64-10.0-v1
 
       - name: Save NuGet packages
         if: github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true'
@@ -227,12 +261,6 @@ jobs:
         with:
           path: ${{ runner.temp }}\pion-cas
           key: pion-cas-win-x64-${{ env.PION_SHA }}-${{ hashFiles('screenreplay/pion.lock') }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**', 'screenreplay/assets/**') }}
-
-      - name: Run viewer regression tests
-        shell: pwsh
-        env:
-          PION_CACHE_DIR: ${{ runner.temp }}\pion-cas
-        run: .\screenreplay\scripts\build-viewer.ps1 -TestOnly
 
       - name: The replay window's build log
         if: failure() || cancelled()

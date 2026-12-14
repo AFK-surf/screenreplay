@@ -48,6 +48,7 @@ $clangxxBin = Join-Path $clangDir "clang++.exe"
 $outDir = Join-Path $root "out"
 $shimDir = Join-Path $outDir "shim"
 New-Item -ItemType Directory -Force $outDir, $shimDir | Out-Null
+$buildLog = Join-Path $outDir "build-app.log"
 
 # WebView2's SDK goes beside Invar's host package (its cc_flags and objects name native\webview2\<version>): the
 # package's own folder in pionc's git cache (pion.toml pins Invar by rev; `pionc fetch --locked` puts it there and
@@ -104,14 +105,28 @@ if (-not (& $wv2Whole $wv2Dir)) {
     }
 }
 
-# Thin MSVC-target wrapper so clang compiles Windows SDK/WinRT/WRL headers and links with MSVC link.exe
-# when lld-link is not bundled (e.g. llvm-mingw).
+# pionc drives the C/C++ driver itself for the MSVC ABI (PION_WIN_ABI=msvc): it passes no --target, and links with
+# -fuse-ld=lld (lld-link). An LLVM whose clang already targets x86_64-pc-windows-msvc and ships lld-link beside it (the
+# official LLVM for Windows, as on GitHub's windows-2022 image) is used as it is: no wrapper to build, and lld-link links.
+# Any other clang (llvm-mingw: a MinGW default target) goes through a thin wrapper that adds the MSVC target and drops
+# -fuse-ld=lld so that MSVC's link.exe links instead; the wrapper is built again only when its source changes.
+$directMsvc = $false
+if ((Test-Path (Join-Path $clangDir "lld-link.exe")) -and (Test-Path $clangxxBin)) {
+    $prevNativePref = $PSNativeCommandUseErrorActionPreference
+    $PSNativeCommandUseErrorActionPreference = $false
+    try {
+        $triple = (& $ClangBin -dumpmachine 2>$null | Out-String).Trim()
+        $directMsvc = ($LASTEXITCODE -eq 0) -and ($triple -match '-windows-msvc')
+    } finally {
+        $PSNativeCommandUseErrorActionPreference = $prevNativePref
+    }
+}
 $ccWrap = Join-Path $shimDir "clang_msvc.exe"
 $cxxWrap = Join-Path $shimDir "clangxx_msvc.exe"
 $wrapSrc = Join-Path $shimDir "clang_msvc.c"
 $clangEsc = $ClangBin -replace '\\', '\\'
 $clangxxEsc = $clangxxBin -replace '\\', '\\'
-@"
+$wrapText = @"
 #include <process.h>
 #include <stdlib.h>
 #include <string.h>
@@ -149,11 +164,29 @@ int main(int argc, char **argv) {
   args[k] = NULL;
   return (int)_spawnv(_P_WAIT, exe, args);
 }
-"@ | Set-Content -Encoding ASCII $wrapSrc
+"@
+
+$shimLines = ""
+if ($directMsvc) {
+    $ccUse = $ClangBin
+    $cxxUse = $clangxxBin
+} else {
+    $ccUse = $ccWrap
+    $cxxUse = $cxxWrap
+    # (the wrappers name the clang they run, so a source that differs, or a wrapper missing, means building them again)
+    $wrapFresh = (Test-Path $ccWrap) -and (Test-Path $cxxWrap) -and (Test-Path $wrapSrc) -and
+        ([IO.File]::ReadAllText($wrapSrc) -ceq $wrapText)
+    if (-not $wrapFresh) {
+        Remove-Item -Force -ErrorAction SilentlyContinue $ccWrap, $cxxWrap
+        [IO.File]::WriteAllText($wrapSrc, $wrapText, [Text.ASCIIEncoding]::new())
+        $shimLines = "@`"$ClangBin`" `"$wrapSrc`" -o `"$ccWrap`" >> `"$buildLog`" 2>&1`r`n@if errorlevel 1 exit /b %ERRORLEVEL%`r`n" +
+            "@`"$ClangBin`" -DIS_CXX `"$wrapSrc`" -o `"$cxxWrap`" >> `"$buildLog`" 2>&1`r`n@if errorlevel 1 exit /b %ERRORLEVEL%"
+    }
+}
+Write-Host "build-viewer.ps1: C/C++ driver $ccUse ($(if ($directMsvc) { 'MSVC-target LLVM, lld-link' } else { 'MSVC-target wrapper, link.exe' }))"
 
 $exeOut = Join-Path $outDir "ScreenReplayViewer.exe"
 $cmdFile = Join-Path $outDir "build-viewer-$Configuration.cmd"
-$buildLog = Join-Path $outDir "build-app.log"
 $relFlag = if ($Configuration -eq "Release") { "--release" } else { "" }
 $qbeLine = if ($PionQbe) { "@set `"PION_QBE=$PionQbe`"" } else { "" }
 $rtLine = if ($PionRtLib) { "@set `"PION_RT_LIB=$PionRtLib`"" } else { "" }
@@ -161,12 +194,10 @@ $buildLine = if ($TestOnly) { "" } else { "@`"$Pionc`" build $relFlag . -o `"$ex
 $testLine = if ($Test -or $TestOnly) { "@`"$Pionc`" test . >> `"$buildLog`" 2>&1`r`n@if errorlevel 1 exit /b %ERRORLEVEL%" } else { "" }
 @"
 @call "$vcvars" >nul
-@"$ClangBin" "$wrapSrc" -o "$ccWrap" > "$buildLog" 2>&1
-@if errorlevel 1 exit /b %ERRORLEVEL%
-@"$ClangBin" -DIS_CXX "$wrapSrc" -o "$cxxWrap" >> "$buildLog" 2>&1
-@if errorlevel 1 exit /b %ERRORLEVEL%
-@set "CC=$ccWrap"
-@set "CXX=$cxxWrap"
+@type nul > "$buildLog"
+$shimLines
+@set "CC=$ccUse"
+@set "CXX=$cxxUse"
 @set "PION_WIN_ABI=msvc"
 $qbeLine
 $rtLine
