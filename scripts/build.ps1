@@ -84,13 +84,18 @@ if ($Test) { $viewerArgs.Test = $true }
 
 $viewerExit = 0
 $dotnetExit = 0
+# (each side's own wall time, so a slow build says which of the two it waited for)
+$viewerClock = [Diagnostics.Stopwatch]::StartNew()
 try {
     $global:LASTEXITCODE = 0
     & (Join-Path $PSScriptRoot "build-viewer.ps1") @viewerArgs
     $viewerExit = if ($null -ne $LASTEXITCODE) { $LASTEXITCODE } else { 0 }
 } finally {
+    $viewerClock.Stop()
+    Write-Host ("build.ps1: build-viewer.ps1 took {0:N1}s" -f $viewerClock.Elapsed.TotalSeconds)
     $dotnetProc.WaitForExit()
     $dotnetExit = $dotnetProc.ExitCode
+    Write-Host ("build.ps1: dotnet publish took {0:N1}s" -f ($dotnetProc.ExitTime - $dotnetProc.StartTime).TotalSeconds)
     $stdoutText = $stdoutTask.GetAwaiter().GetResult()
     $stderrText = $stderrTask.GetAwaiter().GetResult()
     $combinedLog = ($stdoutText + "`n" + $stderrText).Trim()
