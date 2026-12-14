@@ -322,7 +322,9 @@ fn about_page(p : view::View) -> Unit {
   })
   setting_group(p, fn() { t("诊断") }, fn(g) {
     link_row(g, true, "copy", fn() { t("复制诊断信息") }, note=fn() { t("版本、系统、显卡、当前编码器") }, fn() {
-      about_note.set(if rp_copy_text(cstr(diagnostics_text())) == 1 { t("已复制诊断信息") } else { t("没能复制到剪贴板") })
+      rp_copy_text_then(cstr(diagnostics_text()), fn(ok : Bool) {
+        about_note.set(if ok { t("已复制诊断信息") } else { t("没能复制到剪贴板") })
+      })
     })
     link_row(g, false, "folder", fn() { t("打开日志文件夹") }, fn() { rp_launch(cstr(root_dir())) |> ignore })
     link_row(g, false, "file", fn() { t("开源许可") }, fn() {

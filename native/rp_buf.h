@@ -12,6 +12,7 @@ extern "C" {
 
 // Allocates a length-prefixed byte buffer with a 16-byte aligned header and trailing NUL.
 static inline rp_buf_t rp_buf_alloc(size_t len) {
+  if (len > SIZE_MAX - 17) return NULL;
   uint8_t *raw = (uint8_t *)malloc(16 + len + 1);
   if (!raw) return NULL;
   *(size_t *)raw = len;

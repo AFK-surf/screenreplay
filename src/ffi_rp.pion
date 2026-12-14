@@ -6,24 +6,15 @@ import "ui"
 extern "C" fn c_rp_buf_len(p : Ptr) -> Int64 = "rp_buf_len"
 extern "C" fn c_rp_buf_free(p : Ptr) -> Unit = "rp_buf_free"
 
-// Pion runtime C primitives (libpionrt.a) used without threading `World` through UI callbacks.
-extern "C" fn c_pion_str_from_cstr(data : Ptr, len : Int64) -> Ptr = "pion_str_from_cstr"
-extern "C" fn c_pion_str_len(s : Ptr) -> Int64 = "pion_str_len"
-extern "C" fn c_pion_str_byte_at(s : Ptr, idx : Int64) -> Int = "pion_str_byte_at"
-extern "C" fn c_pion_arr_len(a : Ptr) -> Int64 = "pion_arr_len"
-extern "C" fn c_pion_arr_get(a : Ptr, idx : Int64) -> Ptr = "pion_arr_get"
-extern "C" fn c_pion_rc_dec(p : Ptr) -> Unit = "pion_rc_dec"
-extern "C" fn c_pion_world_println(w : Ptr, s : Ptr) -> Unit = "pion_world_println"
-extern "C" fn c_pion_world_clock_ms(w : Ptr) -> Int64 = "pion_world_clock_ms"
-extern "C" fn c_pion_world_fs_size(w : Ptr, path : Ptr) -> Int64 = "pion_world_fs_size"
-extern "C" fn c_pion_world_fs_mtime_ms(w : Ptr, path : Ptr) -> Int64 = "pion_world_fs_mtime_ms"
-extern "C" fn c_pion_world_fs_exists(w : Ptr, path : Ptr) -> Int = "pion_world_fs_exists"
-extern "C" fn c_pion_world_fs_is_dir(w : Ptr, path : Ptr) -> Int = "pion_world_fs_is_dir"
-extern "C" fn c_pion_world_fs_mkdir_p(w : Ptr, path : Ptr) -> Int = "pion_world_fs_mkdir_p"
-extern "C" fn c_pion_world_fs_list_dir(w : Ptr, path : Ptr) -> Ptr = "pion_world_fs_list_dir"
-extern "C" fn c_pion_world_fs_remove(w : Ptr, path : Ptr) -> Int = "pion_world_fs_remove"
-extern "C" fn c_pion_world_fs_rename(w : Ptr, old_path : Ptr, new_path : Ptr) -> Int = "pion_world_fs_rename"
-extern "C" fn c_pion_world_fs_append(w : Ptr, path : Ptr, content : Ptr) -> Int = "pion_world_fs_append"
+struct RpWorldSlot {
+  mut w : Option[World]
+}
+
+let rp_world_slot : RpWorldSlot = RpWorldSlot::{ w: Option::None }
+
+fn rp_world_init(w : World) -> Unit {
+  rp_world_slot.w = Some(w)
+}
 
 fn take_rp_bytes(p : Ptr) -> Bytes {
   if ptr_is_null(p) {
@@ -55,33 +46,6 @@ fn rp_cstr_to_string(b : Bytes) -> String {
   b.slice(0, n).to_string()
 }
 
-fn rp_cstr_to_pion_str(b : Bytes) -> Ptr {
-  let n = rp_cstr_len_bytes(b)
-  c_pion_str_from_cstr(bytes_data_ptr(b), n.to_int64())
-}
-
-fn rp_str_to_pion_str(s : String) -> Ptr {
-  c_pion_str_from_cstr(s.as_cstr(), s.length().to_int64())
-}
-
-fn rp_pion_str_to_string(ps : Ptr) -> String {
-  if ptr_is_null(ps) {
-    return ""
-  }
-  let n64 = c_pion_str_len(ps)
-  if n64 <= 0L {
-    return ""
-  }
-  let n = n64.to_int()
-  let buf = Bytes::new(n)
-  let mut i = 0
-  while i < n {
-    buf[i] = c_pion_str_byte_at(ps, i.to_int64()).to_byte()
-    i += 1
-  }
-  buf.to_string()
-}
-
 fn rp_env_truthy(name : String) -> Bool {
   let v = ui::env(name)
   v != "" && v != "0"
@@ -92,35 +56,26 @@ fn rp_list_with_exts(dir : Bytes, exts : Array[String]) -> Bytes {
   if dir_s == "" {
     return Bytes::new(0)
   }
-  let dps = rp_str_to_pion_str(dir_s)
-  let arr = c_pion_world_fs_list_dir(ptr_null(), dps)
-  c_pion_rc_dec(dps)
-  let count = c_pion_arr_len(arr)
-  let names : Array[String] = []
-  let mut i = 0L
-  while i < count {
-    let item_ps = c_pion_arr_get(arr, i)
-    names.push(rp_pion_str_to_string(item_ps))
-    i += 1L
-  }
-  c_pion_rc_dec(arr)
-  let sb = StringBuilder::new()
-  for ext in exts {
-    for name in names {
-      let lower = str_to_ascii_lower(name)
-      if lower.ends_with(ext) {
-        let full = pjoin(dir_s, name)
-        let fps = rp_str_to_pion_str(full)
-        let is_d = c_pion_world_fs_is_dir(ptr_null(), fps) != 0
-        c_pion_rc_dec(fps)
-        if !is_d {
-          sb.write_string(name)
-          sb.write_char('\n')
+  match rp_world_slot.w {
+    None => Bytes::new(0)
+    Some(w) => {
+      let names = fs_list_dir(w, dir_s)
+      let sb = StringBuilder::new()
+      for ext in exts {
+        for name in names {
+          let lower = str_to_ascii_lower(name)
+          if lower.ends_with(ext) {
+            let full = pjoin(dir_s, name)
+            if !fs_is_dir(w, full) {
+              sb.write_string(name)
+              sb.write_char('\n')
+            }
+          }
         }
       }
+      sb.to_string().to_bytes()
     }
   }
-  sb.to_string().to_bytes()
 }
 
 fn rp_list(dir : Bytes) -> Bytes {
@@ -132,31 +87,37 @@ fn rp_list_clips(dir : Bytes) -> Bytes {
 }
 
 fn rp_size(path : Bytes) -> Double {
-  if rp_cstr_len_bytes(path) == 0 {
+  let p = rp_cstr_to_string(path)
+  if p == "" {
     return -1.0
   }
-  let ps = rp_cstr_to_pion_str(path)
-  if c_pion_world_fs_is_dir(ptr_null(), ps) != 0 {
-    c_pion_rc_dec(ps)
-    return -1.0
+  match rp_world_slot.w {
+    None => -1.0
+    Some(w) => {
+      if fs_is_dir(w, p) {
+        return -1.0
+      }
+      let sz = fs_size(w, p)
+      if sz < 0L { -1.0 } else { sz.to_double() }
+    }
   }
-  let sz = c_pion_world_fs_size(ptr_null(), ps)
-  c_pion_rc_dec(ps)
-  if sz < 0L { -1.0 } else { sz.to_double() }
 }
 
 fn rp_modified(path : Bytes) -> Double {
-  if rp_cstr_len_bytes(path) == 0 {
+  let p = rp_cstr_to_string(path)
+  if p == "" {
     return -1.0
   }
-  let ps = rp_cstr_to_pion_str(path)
-  if c_pion_world_fs_is_dir(ptr_null(), ps) != 0 {
-    c_pion_rc_dec(ps)
-    return -1.0
+  match rp_world_slot.w {
+    None => -1.0
+    Some(w) => {
+      if fs_is_dir(w, p) {
+        return -1.0
+      }
+      let ms = fs_mtime_ms(w, p)
+      if ms < 0L { -1.0 } else { ms.to_double() }
+    }
   }
-  let ms = c_pion_world_fs_mtime_ms(ptr_null(), ps)
-  c_pion_rc_dec(ps)
-  if ms < 0L { -1.0 } else { ms.to_double() }
 }
 
 fn rp_write(path : Bytes, data : Bytes) -> Int {
@@ -171,60 +132,76 @@ fn rp_write(path : Bytes, data : Bytes) -> Int {
 }
 
 fn rp_append(path : Bytes, data : Bytes) -> Int {
-  if rp_cstr_len_bytes(path) == 0 {
+  let p = rp_cstr_to_string(path)
+  if p == "" {
     return 0
   }
-  let pps = rp_cstr_to_pion_str(path)
-  let dps = c_pion_str_from_cstr(bytes_data_ptr(data), data.length().to_int64())
-  let ok = c_pion_world_fs_append(ptr_null(), pps, dps)
-  c_pion_rc_dec(dps)
-  c_pion_rc_dec(pps)
-  ok
+  match rp_world_slot.w {
+    None => 0
+    Some(w) => {
+      match fs_append(w, p, data.to_string()) {
+        Ok(_) => 1
+        Err(_) => 0
+      }
+    }
+  }
 }
 
 fn rp_mkdirs(path : Bytes) -> Int {
-  if rp_cstr_len_bytes(path) == 0 {
+  let p = rp_cstr_to_string(path)
+  if p == "" {
     return 0
   }
-  let ps = rp_cstr_to_pion_str(path)
-  let ok = c_pion_world_fs_mkdir_p(ptr_null(), ps)
-  c_pion_rc_dec(ps)
-  ok
+  match rp_world_slot.w {
+    None => 0
+    Some(w) => if fs_mkdir_p(w, p) { 1 } else { 0 }
+  }
 }
 
 fn rp_rename(from : Bytes, to : Bytes) -> Int {
-  if rp_cstr_len_bytes(from) == 0 || rp_cstr_len_bytes(to) == 0 {
+  let a = rp_cstr_to_string(from)
+  let b = rp_cstr_to_string(to)
+  if a == "" || b == "" {
     return 0
   }
-  let tps = rp_cstr_to_pion_str(to)
-  if c_pion_world_fs_exists(ptr_null(), tps) != 0 {
-    c_pion_rc_dec(tps)
-    return 0
+  match rp_world_slot.w {
+    None => 0
+    Some(w) => {
+      if fs_exists(w, b) {
+        return 0
+      }
+      if fs_rename(w, a, b) { 1 } else { 0 }
+    }
   }
-  let fps = rp_cstr_to_pion_str(from)
-  let ok = c_pion_world_fs_rename(ptr_null(), fps, tps)
-  c_pion_rc_dec(fps)
-  c_pion_rc_dec(tps)
-  ok
 }
 
 fn rp_delete(path : Bytes) -> Unit {
-  if rp_cstr_len_bytes(path) == 0 {
+  let p = rp_cstr_to_string(path)
+  if p == "" {
     return
   }
-  let ps = rp_cstr_to_pion_str(path)
-  c_pion_world_fs_remove(ptr_null(), ps) |> ignore
-  c_pion_rc_dec(ps)
+  match rp_world_slot.w {
+    None => ()
+    Some(w) => {
+      fs_remove_if_exists(w, p) |> ignore
+    }
+  }
 }
 
 fn rp_take_request(path : Bytes) -> Int {
-  if rp_cstr_len_bytes(path) == 0 {
+  let p = rp_cstr_to_string(path)
+  if p == "" {
     return 0
   }
-  let ps = rp_cstr_to_pion_str(path)
-  let ok = c_pion_world_fs_remove(ptr_null(), ps)
-  c_pion_rc_dec(ps)
-  ok
+  match rp_world_slot.w {
+    None => 0
+    Some(w) => {
+      match fs_remove_if_exists(w, p) {
+        Ok(true) => 1
+        _ => 0
+      }
+    }
+  }
 }
 
 fn rp_dir_size(dir : Bytes) -> Double {
@@ -232,31 +209,26 @@ fn rp_dir_size(dir : Bytes) -> Double {
   if dir_s == "" {
     return -1.0
   }
-  let dps = rp_str_to_pion_str(dir_s)
-  if c_pion_world_fs_is_dir(ptr_null(), dps) == 0 {
-    c_pion_rc_dec(dps)
-    return -1.0
-  }
-  let arr = c_pion_world_fs_list_dir(ptr_null(), dps)
-  c_pion_rc_dec(dps)
-  let count = c_pion_arr_len(arr)
-  let mut total = 0.0
-  let mut i = 0L
-  while i < count {
-    let name = rp_pion_str_to_string(c_pion_arr_get(arr, i))
-    let full = pjoin(dir_s, name)
-    let fps = rp_str_to_pion_str(full)
-    if c_pion_world_fs_is_dir(ptr_null(), fps) == 0 {
-      let sz = c_pion_world_fs_size(ptr_null(), fps)
-      if sz > 0L {
-        total = total + sz.to_double()
+  match rp_world_slot.w {
+    None => -1.0
+    Some(w) => {
+      if !fs_is_dir(w, dir_s) {
+        return -1.0
       }
+      let names = fs_list_dir(w, dir_s)
+      let mut total = 0.0
+      for name in names {
+        let full = pjoin(dir_s, name)
+        if !fs_is_dir(w, full) {
+          let sz = fs_size(w, full)
+          if sz > 0L {
+            total = total + sz.to_double()
+          }
+        }
+      }
+      total
     }
-    c_pion_rc_dec(fps)
-    i += 1L
   }
-  c_pion_rc_dec(arr)
-  total
 }
 
 fn rp_can_write(dir : Bytes) -> Int {
@@ -280,33 +252,41 @@ fn rp_can_write(dir : Bytes) -> Int {
 let rp_now_shift : signals::Ref[(Bool, Double)] = signals::ref_new((false, 0.0))
 
 fn rp_now() -> Double {
-  let real = c_pion_world_clock_ms(ptr_null()).to_double()
-  let (asked, shift) = rp_now_shift.v
-  if !asked {
-    let v = ui::env("REPLAY_NOW")
-    let s = if v != "" { parse_double_or(v, real) - real } else { 0.0 }
-    rp_now_shift.v = (true, s)
-    return real + s
+  match rp_world_slot.w {
+    None => 0.0
+    Some(w) => {
+      let real = clock_now_ms(w).to_double()
+      let (asked, shift) = rp_now_shift.v
+      if !asked {
+        let v = ui::env("REPLAY_NOW")
+        let s = if v != "" { parse_double_or(v, real) - real } else { 0.0 }
+        rp_now_shift.v = (true, s)
+        return real + s
+      }
+      real + shift
+    }
   }
-  real + shift
 }
 
-fn rp_copy_text(text : Bytes) -> Int {
+fn rp_copy_text_then(text : Bytes, done : (Bool) -> Unit) -> Unit {
   let s = rp_cstr_to_string(text)
   let test_out = ui::env("REPLAY_TEST_COPY_TEXT")
   if test_out != "" {
-    return rp_write(cstr(test_out), s.to_bytes())
+    done(rp_write(cstr(test_out), s.to_bytes()) == 1)
+    return
   }
   if rp_env_truthy("REPLAY_NO_CLIPBOARD") {
-    return 0
+    done(false)
+    return
   }
-  let ok_ref : signals::Ref[Bool] = signals::ref_new(false)
-  hostapi::clipboard_set_then(s, fn(ok : Bool) { ok_ref.v = ok })
-  if ok_ref.v { 1 } else { 0 }
+  hostapi::clipboard_set_then(s, done)
 }
 
 fn rp_reveal(path : Bytes) -> Unit {
-  if rp_env_truthy("REPLAY_NO_LAUNCH") {
+  if rp_env_truthy("REPLAY_NO_LAUNCH") ||
+     ui::env("MBUI_SCRIPT") != "" ||
+     ui::env("MBUI_DRIVE") != "" ||
+     ui::env("MBUI_DRIVE_B64") != "" {
     return
   }
   let s = rp_cstr_to_string(path)

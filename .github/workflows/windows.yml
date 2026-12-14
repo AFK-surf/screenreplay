@@ -59,6 +59,7 @@ jobs:
           path: screenreplay
 
       - name: Check no MoonBit bridge (R1)
+        timeout-minutes: 1
         shell: bash
         run: bash screenreplay/scripts/check-no-moonbit-bridge.sh
 

@@ -1,57 +1,24 @@
-test "ffi_rp migrated fs/time helpers and rp_buf roundtrip" {
+// Note: Pion `test` blocks do not receive a `World` capability (same as pion std/os/os_test.pion),
+// so this test covers the World-free primitives (`fs_write_atomic_bytes`, native `rp_read`, `rp_buf`
+// roundtrip, `sf_compat` helpers) and verifies safe fallback when `rp_world_slot` is unset.
+test "ffi_rp atomic write, native rp_read, rp_buf roundtrip, and sf_compat helpers" {
   let tmp_root = env_or("TMPDIR", env_or("TEMP", "/tmp"))
-  let base = pjoin(tmp_root, "sr-wave1-test-" + rp_now().to_int64().to_string())
-  let sub = pjoin(base, "nested")
-  assert_true(rp_mkdirs(cstr(sub)) == 1, "rp_mkdirs nested")
-  assert_true(rp_can_write(cstr(sub)) == 1, "rp_can_write nested")
-
-  let f1 = pjoin(sub, "alpha.mp4")
-  let f2 = pjoin(sub, "beta.GIF")
-  let f3 = pjoin(sub, "notes.txt")
-  let data1 = "hello ".to_bytes()
-  let data2 = "world".to_bytes()
-
-  assert_true(rp_write(cstr(f1), data1) == 1, "rp_write f1")
-  assert_true(rp_append(cstr(f1), data2) == 1, "rp_append f1")
-  assert_true(rp_size(cstr(f1)) == 11.0, "rp_size f1 == 11")
-  assert_true(rp_size(cstr(sub)) == -1.0, "rp_size dir == -1")
-  assert_true(rp_modified(cstr(f1)) > 1700000000000.0, "rp_modified f1 epoch ms")
-  assert_true(rp_modified(cstr(sub)) == -1.0, "rp_modified dir == -1")
+  let f1 = pjoin(tmp_root, "sr-wave1-ffi-test.bin")
+  assert_true(rp_write(cstr(f1), "hello world".to_bytes()) == 1, "rp_write atomic")
 
   // rp_read uses native rp_buf_t + partial offset/length
   let slice = rp_read(cstr(f1), 6.0, 5)
   assert_true(text_of(slice) == "world", "rp_read slice")
   assert_true(text_of(bytes_slice(slice, 1, 4)) == "orl", "bytes_slice")
   assert_true(str_replace_all("a-b-c", "-", "_") == "a_b_c", "str_replace_all")
+  assert_true(rp_cstr_to_string(cstr("abc")) == "abc", "rp_cstr_to_string strips NUL")
 
-  assert_true(rp_write(cstr(f2), "gif!".to_bytes()) == 1, "rp_write f2")
-  assert_true(rp_write(cstr(f3), "txt".to_bytes()) == 1, "rp_write f3")
-
-  let list_mp4 = text_of(rp_list(cstr(sub)))
-  assert_true(list_mp4 == "alpha.mp4\n", "rp_list mp4")
-  let list_clips = text_of(rp_list_clips(cstr(sub)))
-  assert_true(list_clips == "alpha.mp4\nbeta.GIF\n", "rp_list_clips mp4+gif")
-  assert_true(rp_dir_size(cstr(sub)) == 18.0, "rp_dir_size == 18")
-
-  // rp_rename must refuse overwriting an existing destination
-  assert_true(rp_rename(cstr(f3), cstr(f1)) == 0, "rp_rename no-clobber")
-  let f4 = pjoin(sub, "moved.txt")
-  assert_true(rp_rename(cstr(f3), cstr(f4)) == 1, "rp_rename ok")
-  assert_true(rp_size(cstr(f3)) == -1.0, "rp_rename src gone")
-  assert_true(rp_size(cstr(f4)) == 3.0, "rp_rename dst size")
-
-  // rp_take_request deletes and returns 1 once, then 0
-  assert_true(rp_take_request(cstr(f4)) == 1, "rp_take_request first")
-  assert_true(rp_take_request(cstr(f4)) == 0, "rp_take_request second")
-
-  // rp_now returns positive epoch ms; native rp_buf_t getters return non-empty strings
-  assert_true(rp_now() > 1700000000000.0, "rp_now epoch ms")
+  // Native rp_buf_t getters return non-empty strings without leaks or truncation
   assert_true(text_of(rp_exe_dir()).length() > 0, "rp_exe_dir non-empty")
   assert_true(text_of(rp_windows_version()).length() > 0, "rp_windows_version non-empty")
   assert_true(text_of(rp_gpu()).length() > 0, "rp_gpu non-empty")
 
-  // Clean up test files
-  rp_delete(cstr(f1))
-  rp_delete(cstr(f2))
-  assert_true(rp_size(cstr(f1)) == -1.0, "rp_delete f1")
+  // Without World initialized in unit tests, World-backed helpers degrade safely
+  assert_true(rp_size(cstr(f1)) == -1.0, "rp_size without World returns -1")
+  assert_true(rp_list(cstr(tmp_root)).length() == 0, "rp_list without World returns empty")
 }

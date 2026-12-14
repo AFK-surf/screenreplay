@@ -188,9 +188,10 @@ fn parse_double_or(s : String, fallback : Double) -> Double {
 }
 
 fn println(s : String) -> Unit {
-  let ps = rp_str_to_pion_str(s)
-  c_pion_world_println(ptr_null(), ps)
-  c_pion_rc_dec(ps)
+  match rp_world_slot.w {
+    Some(w) => io_println(w, s)
+    None => ()
+  }
 }
 
 fn dmax(a : Double, b : Double) -> Double {
