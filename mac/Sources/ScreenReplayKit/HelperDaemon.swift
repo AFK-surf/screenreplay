@@ -118,7 +118,7 @@ public final class HelperDaemon: @unchecked Sendable {
       close(fd)
     }
     for w in activeWatchers {
-      w.closeFD()
+      w.shutdownFD()
     }
   }
 
@@ -253,12 +253,14 @@ public final class HelperDaemon: @unchecked Sendable {
       lock.lock()
       let activeEngine = engine
       engine = nil
+      let fd = serverFD
+      serverFD = -1
       lock.unlock()
       activeEngine?.stop()
       unlink(socketPath)
-      if serverFD >= 0 {
-        close(serverFD)
-        serverFD = -1
+      if fd >= 0 {
+        Darwin.shutdown(fd, SHUT_RDWR)
+        close(fd)
       }
       channel.line(["ok": true])
       if let onQuitRequested {
@@ -298,22 +300,37 @@ public final class HelperDaemon: @unchecked Sendable {
     return opts
   }
 
+  private let controlLock = NSLock()
+
   private func configureRecording(_ request: [String: Any]) -> [String: Any] {
+    controlLock.lock()
+    defer { controlLock.unlock() }
     let nextOpts = buildOptions(from: request)
     lock.lock()
     let prevOpts = configuredOptions
     configuredOptions = nextOpts
-    let wasRunning = engine?.isRunning == true
+    let existing = engine
+    let wasRunning = existing?.isRunning == true
     lock.unlock()
 
     if wasRunning && prevOpts != nextOpts {
       stopRecording()
-      return startRecording(overrides: request)
+      return startRecordingLocked(overrides: request)
     }
-    return ["ok": true, "recording": wasRunning]
+    if !wasRunning {
+      return startRecordingLocked(overrides: request)
+    }
+    let snap = existing?.statusJSON() ?? [:]
+    return ["ok": true, "recording": true, "recorder": snap]
   }
 
   private func startRecording(overrides: [String: Any]) -> [String: Any] {
+    controlLock.lock()
+    defer { controlLock.unlock() }
+    return startRecordingLocked(overrides: overrides)
+  }
+
+  private func startRecordingLocked(overrides: [String: Any]) -> [String: Any] {
     let opts = buildOptions(from: overrides)
     lock.lock()
     configuredOptions = opts

@@ -7,7 +7,6 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "uuid.lib")
 #pragma comment(lib, "shell32.lib")
-#pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "advapi32.lib")
 #include <stdint.h>
@@ -41,23 +40,6 @@ static wchar_t *rp_wide_n(const uint8_t *utf8, int64_t len) {
     w[0] = 0;
   }
   return w;
-}
-
-static BOOL CALLBACK rp_square_owned_window(HWND hwnd, LPARAM context) {
-  DWORD pid = 0;
-  GetWindowThreadProcessId(hwnd, &pid);
-  if (pid == GetCurrentProcessId() && GetWindow(hwnd, GW_OWNER) == NULL) {
-    DWM_WINDOW_CORNER_PREFERENCE preference = DWMWCP_DONOTROUND;
-    if (SUCCEEDED(DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &preference, sizeof(preference))))
-      *(int *)context = 1;
-  }
-  return TRUE;
-}
-
-int32_t rp_square_window(void) {
-  int applied = 0;
-  EnumWindows(rp_square_owned_window, (LPARAM)&applied);
-  return applied;
 }
 
 int32_t rp_launch(const uint8_t *path, int64_t path_len) {
@@ -683,7 +665,7 @@ static LRESULT CALLBACK rp_tray_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
   return CallWindowProcW(rp_tray_prev, h, msg, wp, lp);
 }
 
-void rp_tray_primed(void);
+static void rp_tray_primed(void);
 
 static VOID CALLBACK rp_tray_primed_timer(HWND h, UINT msg, UINT_PTR id, DWORD at) {
   KillTimer(h, id);
@@ -725,7 +707,7 @@ int32_t rp_tray_window(double w_pt, double h_pt) {
   return rp_tray_prev ? 1 : 0;
 }
 
-void rp_tray_primed(void) {
+static void rp_tray_primed(void) {
   HWND h = rp_tray_hwnd;
   if (!h) return;
   if (!rp_tray_asked && GetForegroundWindow() != h) ShowWindow(h, SW_HIDE);

@@ -197,6 +197,9 @@ public final class InputActivityMonitor: @unchecked Sendable {
       if let k = self.keyMonitor { NSEvent.removeMonitor(k); self.keyMonitor = nil }
       if let c = self.connectObserver { NotificationCenter.default.removeObserver(c); self.connectObserver = nil }
       if let d = self.disconnectObserver { NotificationCenter.default.removeObserver(d); self.disconnectObserver = nil }
+      for controller in GCController.controllers() {
+        controller.extendedGamepad?.valueChangedHandler = nil
+      }
       self.controllerAxes.removeAll()
     }
   }

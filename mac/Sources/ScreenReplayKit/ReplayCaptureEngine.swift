@@ -146,7 +146,12 @@ final class MicrophoneMixerSource: @unchecked Sendable {
     inputNode.installTap(onBus: 0, bufferSize: 1024, format: hwFormat) { [weak self] buffer, _ in
       self?.handleTap(buffer)
     }
-    try engine.start()
+    do {
+      try engine.start()
+    } catch {
+      inputNode.removeTap(onBus: 0)
+      throw error
+    }
     running = true
   }
 
@@ -622,7 +627,12 @@ public final class ReplayCaptureEngine: NSObject, SCStreamOutput, SCStreamDelega
         }
 
         let createdStream = SCStream(filter: filter, configuration: scConfig, delegate: self)
-        try createdStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.videoCaptureQueue)
+        do {
+          try createdStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.videoCaptureQueue)
+        } catch {
+          firstWriter.abort()
+          throw error
+        }
 
         var audioTrouble = ""
         if self.options.systemAudio {
@@ -912,9 +922,10 @@ public final class ReplayCaptureEngine: NSObject, SCStreamOutput, SCStreamDelega
     let activity = inputMonitor.activity
     let keepSeconds = options.keepSeconds
     let maxBytes = options.maxBytes
-    finalizeGroup.enter()
+    let group = finalizeGroup
+    group.enter()
     finalizeQueue.async { [weak self] in
-      defer { self?.finalizeGroup.leave() }
+      defer { group.leave() }
       let seg = writer.finishSync(durationSeconds: durationSeconds, inputActivity: activity)
       guard let self, let seg else { return }
       _ = self.store.prune(before: Date().addingTimeInterval(-keepSeconds))
@@ -962,8 +973,10 @@ public final class ReplayCaptureEngine: NSObject, SCStreamOutput, SCStreamDelega
       _ = sem.wait(timeout: .now() + 3.0)
     }
 
-    micSource?.stop()
-    micSource = nil
+    audioCaptureQueue.sync {
+      self.micSource?.stop()
+      self.micSource = nil
+    }
     inputMonitor.stop()
     windowTracker.stop()
 

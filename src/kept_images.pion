@@ -1,34 +1,12 @@
 import "collections"
 import "ui"
 
-fn seg_image_kept(path : String, key : String) -> Unit {
-  match seg_images.get(path) {
-    Option::Some(keys) => keys.push(key)
-    Option::None => seg_images.set(path, [key])
-  }
-}
-
 fn seg_images_forget(path : String) -> Unit {
   thumb_images.forget_prefix("ix:\{path}:")
-  match seg_images.get(path) {
-    Option::Some(keys) => {
-      for k in keys {
-        ui::forget_image(k)
-      }
-      seg_images.remove(path)
-    }
-    Option::None => ()
-  }
 }
 
 fn seg_images_forget_all() -> Unit {
   thumb_images.forget_all()
-  seg_images.each(fn(_path, keys) {
-    for k in keys {
-      ui::forget_image(k)
-    }
-  })
-  seg_images.clear()
 }
 
 struct Newest {

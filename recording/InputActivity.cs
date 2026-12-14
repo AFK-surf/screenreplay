@@ -45,7 +45,7 @@ public sealed class InputActivity
         }
 
         var abs = hns / Slot;
-        var i = (int)(abs % Slots);
+        var i = (int)(((abs % Slots) + Slots) % Slots);
         if (stamp[i] != abs)
         {
             keys[i] = clicks[i] = wheel[i] = axes[i] = 0;

@@ -1157,7 +1157,3 @@ bool NvEncExporter::write_nv12(ID3D11DeviceContext *ctx, ID3D11Texture2D *src_nv
 bool NvEncExporter::write_audio_sample(IMFSample *sample) { return impl->write_audio_sample(sample); }
 
 uint64_t NvEncExporter::finish(bool cancel) { return impl->finish(cancel); }
-
-bool NvEncExporter::has_audio() const { return impl->audio_ok; }
-
-const char *NvEncExporter::codec_name() const { return impl->codec.c_str(); }

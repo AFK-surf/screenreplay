@@ -138,20 +138,6 @@ static inline std::vector<uint8_t> rp_png_from_bgra(const uint8_t *bgra, int w, 
   return png;
 }
 
-static inline std::vector<uint8_t> rp_jpeg_from_bgra(const uint8_t *bgra, int w, int h, int stride, float quality = 0.82f) {
-  if (!bgra || w <= 0 || h <= 0 || stride < w * 4) return {};
-  CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-  CGDataProviderRef prov = CGDataProviderCreateWithData(nullptr, bgra, (size_t)stride * (size_t)h, nullptr);
-  CGImageRef img = CGImageCreate((size_t)w, (size_t)h, 8, 32, (size_t)stride, cs,
-                                 (CGBitmapInfo)kCGImageAlphaNoneSkipFirst | (CGBitmapInfo)kCGBitmapByteOrder32Little,
-                                 prov, nullptr, false, kCGRenderingIntentDefault);
-  std::vector<uint8_t> jpg = rp_encode_cgimage(img, CFSTR("public.jpeg"), quality);
-  if (img) CGImageRelease(img);
-  if (prov) CGDataProviderRelease(prov);
-  if (cs) CGColorSpaceRelease(cs);
-  return jpg;
-}
-
 static inline bool rp_cgimage_to_bgra(CGImageRef img, int max_w, int max_h,
                                       int cx, int cy, int cw, int ch,
                                       std::vector<uint8_t> &bgra, int &out_w, int &out_h) {

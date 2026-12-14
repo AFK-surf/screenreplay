@@ -751,8 +751,6 @@ fn timeline(parent : view::View) -> Unit {
                   let room = 10.0 / w() * len
                   if (at - clip_a.get()).abs() < room || (at - clip_b.get()).abs() < room {
                     view::Cursor::ResizeX
-                  } else if at > clip_a.get() && at < clip_b.get() {
-                    view::Cursor::Arrow
                   } else {
                     view::Cursor::Arrow
                   }

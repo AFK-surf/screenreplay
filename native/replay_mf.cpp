@@ -501,11 +501,6 @@ static rp_buf_t rp_copy_bmp(const std::vector<uint8_t> &pixels) {
   return rp_buf_from(pixels.data(), pixels.size());
 }
 
-extern "C" rp_buf_t rp_thumb(const uint8_t *path, int64_t path_len, double ms, int32_t max_w, int32_t max_h) {
-  std::string ps = rp_str(path, path_len);
-  return rp_copy_bmp(rp_thumb_pixels(ps.c_str(), ms, max_w, max_h));
-}
-
 // Single worker owns C++ buffers; rp_buf allocations stay on the UI thread.
 // 1-byte return means pending (0) or unavailable (1); larger returns are a 32-bit BMP.
 struct RpThumbJob {
@@ -1048,12 +1043,6 @@ static int32_t rp_concat_run(const char *plan, const char *output) {
   HRESULT hr = rp_join(parts, out, &span);
   if (SUCCEEDED(hr)) hr = rp_edit_list(out, span);
   return SUCCEEDED(hr) ? 0 : (int32_t)hr;
-}
-
-extern "C" int32_t rp_concat(const uint8_t *plan, int64_t plan_len, const uint8_t *output, int64_t output_len) {
-  std::string ps = rp_str(plan, plan_len);
-  std::string os = rp_str(output, output_len);
-  return rp_concat_run(ps.c_str(), os.c_str());
 }
 
 static std::atomic<int> rp_concat_phase{0};  // 0 none, 1 joining, 2 done

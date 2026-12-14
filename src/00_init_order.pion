@@ -119,8 +119,6 @@ let gif_lengths : collections::OrderedMap[String, Double] = collections::ordered
 
 let index_ready : signals::Ref[Bool] = signals::ref_new(false)
 
-let seg_images : collections::OrderedMap[String, Array[String]] = collections::ordered_map_new()
-
 let hover_images : Newest = Newest::{ cap: 400, keys: [] }
 
 let thumb_images : Newest = Newest::{ cap: 200, keys: [] }

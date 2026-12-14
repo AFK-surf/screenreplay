@@ -35,13 +35,7 @@ internal static partial class Native
 
     public static readonly Guid TRANSCODE_CONTAINERTYPE = new("150ff23f-4abc-478b-ac4f-e1916fba1cca");
     public static readonly Guid TranscodeContainerType_MPEG4 = new("dc6cd05d-b9d0-40ef-bd35-fa622c1ab28a");
-    public static readonly Guid READWRITE_ENABLE_HARDWARE_TRANSFORMS = new("a634a91c-822b-41b9-a494-4de4643612b0");
-    public static readonly Guid SINK_WRITER_D3D_MANAGER = new("ec822da2-e1e9-4b29-a0d8-563c719f5269");
-    public static readonly Guid SINK_WRITER_DISABLE_THROTTLING = new("08b845d8-2b74-4afe-9d53-be16d2d5ae4f");
     public static readonly Guid SA_D3D11_BINDFLAGS = new("eacf97ad-065c-4408-bee3-fdcbfd128be2");
-    public static readonly Guid PD_DURATION = new("6c990d33-bb8e-477a-8598-0d5d96fcd88a");
-    public static readonly Guid SampleExtension_CleanPoint = new("9cdf01d8-a0f0-43ba-b077-eaa06cbd728a");
-    public static readonly Guid SampleExtension_Discontinuity = new("9cdf01d9-a0f0-43ba-b077-eaa06cbd728a");
     public static readonly Guid MFT_CATEGORY_VIDEO_DECODER = new("d6c02d4b-6833-45b4-971a-05a4b04bab91");
 
     public static readonly Guid AVEncCommonRateControlMode = new("1c0608e9-370c-4710-8a58-cb6181c42423");
@@ -135,6 +129,9 @@ internal static partial class Native
 
     [LibraryImport("ole32.dll")]
     public static partial int CoInitializeEx(IntPtr reserved, uint init);
+
+    [LibraryImport("ole32.dll")]
+    public static partial void CoUninitialize();
 
     [LibraryImport("mmdevapi.dll", StringMarshalling = StringMarshalling.Utf16)]
     public static partial int ActivateAudioInterfaceAsync(string path, in Guid iid, IntPtr activationParams, IntPtr handler, out IntPtr operation);

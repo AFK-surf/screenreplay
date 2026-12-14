@@ -65,7 +65,7 @@ fn window_picker(pic : view::View) -> Unit {
         return Some(view::Cursor::Arrow)
       }
       if clip_kind.get() == 1 {
-        return Some(if hover_window(lay, w()) is Some(_) { view::Cursor::Arrow } else { view::Cursor::Arrow })
+        return Some(view::Cursor::Arrow)
       }
       let (sw, _) = rec_size()
       match region_cursor(if sw > 0.0 { w() / sw } else { 1.0 }, picker_at.get()) {

@@ -6,6 +6,7 @@
 set -euo pipefail
 
 unset SDKROOT
+export MACOSX_DEPLOYMENT_TARGET=14.0
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${MODE:-release}"
 RUN_TESTS="${RUN_TESTS:-0}"
@@ -106,6 +107,10 @@ PID_VIEWER=$!
 (
   echo "build-mac.sh: building Swift ScreenReplayHelper & ScreenReplayMac ($MODE)..."
   swift build -c "$SWIFT_CFG" --package-path "$ROOT/mac"
+  if [ "$RUN_TESTS" = "1" ]; then
+    echo "build-mac.sh: running macOS Swift tests..."
+    swift test --package-path "$ROOT/mac"
+  fi
 ) &
 PID_SWIFT=$!
 

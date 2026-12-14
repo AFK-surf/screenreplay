@@ -44,11 +44,9 @@ libs = [
   "oleaut32",
   "uuid",
   "advapi32",
-  "shlwapi",
   "winmm",
   "d3d11",
   "d3dcompiler",
-  "dxgi",
   "windowscodecs",
   "propsys",
   "strmiids",
@@ -73,7 +71,6 @@ libs = ["c++"]
 frameworks = [
   "AppKit",
   "Foundation",
-  "WebKit",
   "AVFoundation",
   "AudioToolbox",
   "VideoToolbox",
@@ -82,8 +79,6 @@ frameworks = [
   "CoreImage",
   "ImageIO",
   "Metal",
-  "QuartzCore",
   "UniformTypeIdentifiers",
-  "IOKit",
   "Accelerate",
 ]

@@ -32,6 +32,4 @@ struct NvEncExporter {
                   int src_w, int src_h, LONGLONG pts, LONGLONG dur, const int *place = nullptr);
   bool write_audio_sample(IMFSample *sample);
   uint64_t finish(bool cancel);
-  bool has_audio() const;
-  const char *codec_name() const;
 };

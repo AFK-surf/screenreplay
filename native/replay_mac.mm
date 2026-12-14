@@ -3,7 +3,6 @@
 #import <objc/runtime.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
-#include <pwd.h>
 #include <sys/sysctl.h>
 #include <atomic>
 
@@ -189,8 +188,6 @@ void rp_buf_free(uint8_t *p) {
 }
 
 int32_t rp_is_mac(void) { return 1; }
-
-int32_t rp_square_window(void) { return 0; }
 
 int32_t rp_launch(const uint8_t *path, int64_t path_len) {
   @autoreleasepool {
@@ -591,16 +588,6 @@ int32_t rp_tray_window(double w_pt, double h_pt) {
     w.hidesOnDeactivate = YES;
     [w setContentSize:NSMakeSize(w_pt, h_pt)];
     return 1;
-  }
-}
-
-void rp_tray_primed(void) {
-  @autoreleasepool {
-    NSWindow *w = rp_main_win();
-    if (!w) return;
-    if (!NSApp.isActive) [w orderOut:nil];
-    w.alphaValue = 1.0;
-    w.ignoresMouseEvents = NO;
   }
 }
 

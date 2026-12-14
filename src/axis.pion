@@ -12,9 +12,6 @@ pub struct Axis {
   kept : Double
   seams : Double
 }
-pub fn __mbt_eq_axis(a : Axis, b : Axis) -> Bool {
-  ({ let mut __aeq_0 = a.ks.length() == b.ks.length(); if __aeq_0 { let mut __ai_0 = 0; while __ai_0 < a.ks.length() { if !(((a.ks[__ai_0]).0 == (b.ks[__ai_0]).0) && ((a.ks[__ai_0]).1 == (b.ks[__ai_0]).1)) { __aeq_0 = false; break }; __ai_0 = __ai_0 + 1 } }; __aeq_0 }) && ({ let mut __aeq_1 = a.g.length() == b.g.length(); if __aeq_1 { let mut __ai_1 = 0; while __ai_1 < a.g.length() { if !(a.g[__ai_1] == b.g[__ai_1]) { __aeq_1 = false; break }; __ai_1 = __ai_1 + 1 } }; __aeq_1 }) && ({ let mut __aeq_2 = a.kb.length() == b.kb.length(); if __aeq_2 { let mut __ai_2 = 0; while __ai_2 < a.kb.length() { if !(a.kb[__ai_2] == b.kb[__ai_2]) { __aeq_2 = false; break }; __ai_2 = __ai_2 + 1 } }; __aeq_2 }) && ({ let mut __aeq_3 = a.gb.length() == b.gb.length(); if __aeq_3 { let mut __ai_3 = 0; while __ai_3 < a.gb.length() { if !(a.gb[__ai_3] == b.gb[__ai_3]) { __aeq_3 = false; break }; __ai_3 = __ai_3 + 1 } }; __aeq_3 }) && (a.kept == b.kept) && (a.seams == b.seams)
-}
 
 fn seam_w(skip : Double) -> Double {
   clamp(8.0 + 5.6 * dmath::ln(dmax(1.0, skip) / 300000.0) / dmath::ln(2.0), 5.0, 28.0)}

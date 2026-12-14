@@ -780,13 +780,13 @@ internal sealed class RecorderApp : IDisposable
             return (fallback, "");
         }
 
-        if (string.Equals(Path.GetFullPath(wanted), Path.GetFullPath(paths.Buffer), StringComparison.OrdinalIgnoreCase) && Directory.Exists(wanted))
-        {
-            return (wanted, "");
-        }
-
         try
         {
+            if (string.Equals(Path.GetFullPath(wanted), Path.GetFullPath(paths.Buffer), StringComparison.OrdinalIgnoreCase) && Directory.Exists(wanted))
+            {
+                return (wanted, "");
+            }
+
             Directory.CreateDirectory(wanted);
             var probe = Path.Combine(wanted, ".write-probe");
             File.WriteAllText(probe, "");
@@ -2541,43 +2541,57 @@ internal static class ForegroundApp
             }
 
             var current = process;
-            for (var depth = 0; depth < 4; depth++)
+            try
             {
-                var pbi = new ProcessBasicInformation();
-                if (NtQueryInformationProcess(current.Handle, 0, ref pbi, Marshal.SizeOf<ProcessBasicInformation>(), out _) != 0)
+                for (var depth = 0; depth < 4; depth++)
                 {
-                    return null;
-                }
-
-                var parent = Process.GetProcessById((int)pbi.InheritedFromUniqueProcessId);
-                // Guard against PID reuse: a parent started after its child is not its real parent.
-                var parentExe = parent.StartTime <= current.StartTime ? parent.MainModule?.FileName ?? "" : "";
-                if (parentExe.Length > 0 && string.Equals(parent.ProcessName, process.ProcessName, StringComparison.OrdinalIgnoreCase))
-                {
-                    // Only dispose intermediate parent Process handles; caller owns the initial process.
-                    if (!ReferenceEquals(current, process))
+                    var pbi = new ProcessBasicInformation();
+                    if (NtQueryInformationProcess(current.Handle, 0, ref pbi, Marshal.SizeOf<ProcessBasicInformation>(), out _) != 0)
                     {
-                        current.Dispose();
+                        return null;
                     }
 
-                    current = parent;
-                    continue;
+                    var parent = Process.GetProcessById((int)pbi.InheritedFromUniqueProcessId);
+                    var handOff = false;
+                    try
+                    {
+                        var parentExe = parent.StartTime <= current.StartTime ? parent.MainModule?.FileName ?? "" : "";
+                        if (parentExe.Length > 0 && string.Equals(parent.ProcessName, process.ProcessName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!ReferenceEquals(current, process))
+                            {
+                                current.Dispose();
+                            }
+
+                            current = parent;
+                            handOff = true;
+                            continue;
+                        }
+
+                        var owner = parentExe.Length > 0 &&
+                            string.Equals(Maker(FileVersionInfo.GetVersionInfo(parentExe).CompanyName), maker, StringComparison.OrdinalIgnoreCase)
+                            ? (parent.ProcessName, parentExe)
+                            : ((string, string)?)null;
+                        return owner;
+                    }
+                    finally
+                    {
+                        if (!handOff)
+                        {
+                            parent.Dispose();
+                        }
+                    }
                 }
 
+                return null;
+            }
+            finally
+            {
                 if (!ReferenceEquals(current, process))
                 {
                     current.Dispose();
                 }
-
-                var owner = parentExe.Length > 0 &&
-                    string.Equals(Maker(FileVersionInfo.GetVersionInfo(parentExe).CompanyName), maker, StringComparison.OrdinalIgnoreCase)
-                    ? (parent.ProcessName, parentExe)
-                    : ((string, string)?)null;
-                parent.Dispose();
-                return owner;
             }
-
-            return null;
         }
         catch (Exception)
         {
@@ -2650,15 +2664,7 @@ internal static class ForegroundApp
         return IntPtr.Zero;
     }
 
-    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IPropertyStore
-    {
-        int GetCount(out uint count);
-        int GetAt(uint index, out PropertyKey key);
-        int GetValue(ref PropertyKey key, out PropVariant value);
-        int SetValue(ref PropertyKey key, ref PropVariant value);
-        int Commit();
-    }
+    private static readonly Guid IID_IPropertyStore = new("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99");
 
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     private struct PropertyKey
@@ -2677,17 +2683,17 @@ internal static class ForegroundApp
     }
 
     [DllImport("shell32.dll")]
-    private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore store);
+    private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, out IntPtr store);
 
     [DllImport("ole32.dll")]
     private static extern int PropVariantClear(ref PropVariant value);
 
-    private static string RelaunchExe(IntPtr hwnd)
+    private static unsafe string RelaunchExe(IntPtr hwnd)
     {
         try
         {
-            var iid = typeof(IPropertyStore).GUID;
-            if (SHGetPropertyStoreForWindow(hwnd, ref iid, out var store) != 0 || store == null)
+            var iid = IID_IPropertyStore;
+            if (SHGetPropertyStoreForWindow(hwnd, ref iid, out var store) != 0 || store == IntPtr.Zero)
             {
                 return "";
             }
@@ -2695,12 +2701,14 @@ internal static class ForegroundApp
             try
             {
                 var key = new PropertyKey { Format = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = 2 };
-                if (store.GetValue(ref key, out var value) != 0)
+                PropVariant value = default;
+                // IPropertyStore::GetValue (vtable slot 5: QI, AddRef, Release, GetCount, GetAt, GetValue)
+                var hr = ((delegate* unmanaged[Stdcall]<IntPtr, PropertyKey*, PropVariant*, int>)(*(IntPtr**)store)[5])(store, &key, &value);
+                if (hr != 0)
                 {
                     return "";
                 }
 
-                // (VT_LPWSTR)
                 var command = value.Type == 31 ? Marshal.PtrToStringUni(value.Value) ?? "" : "";
                 PropVariantClear(ref value);
                 command = command.Trim();
@@ -2719,7 +2727,7 @@ internal static class ForegroundApp
             }
             finally
             {
-                Marshal.ReleaseComObject(store);
+                Marshal.Release(store);
             }
         }
         catch (Exception)

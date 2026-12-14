@@ -6,7 +6,7 @@
     [string]$NotesZh = '',
     [switch]$Submit,
     [switch]$Watch,
-    [string]$KitDir = 'C:\Users\pengx\.local\share\msstore-release'
+    [string]$KitDir = (Join-Path $env:USERPROFILE '.local\share\msstore-release')
 )
 
 $ErrorActionPreference = 'Stop'

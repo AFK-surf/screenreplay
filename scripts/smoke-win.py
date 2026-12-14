@@ -196,8 +196,8 @@ def make_fixture(fix_dir: Path):
     ]
     for src, freq, off_ms in specs:
         t_ms = now_ms + off_ms
-        lt = time.localtime(t_ms / 1000.0)
-        stem = time.strftime("%Y%m%d-%H%M%S", lt) + f"-{t_ms % 1000:03d}"
+        gt = time.gmtime(t_ms / 1000.0)
+        stem = time.strftime("%Y%m%d-%H%M%S", gt) + f"-{t_ms % 1000:03d}"
         mp4 = buf / f"{stem}.mp4"
         subprocess.run(
             [
@@ -222,8 +222,8 @@ def make_fixture(fix_dir: Path):
     )
     (fix_dir / "windows.jsonl").write_text(
         json.dumps({
-            "at": now_ms, "sx": 0, "sy": 0, "sw": 1280, "sh": 720,
-            "wins": [{"hwnd": 101, "owner": 0, "process": "Code", "title": "VS Code", "x": 40, "y": 40, "w": 620, "h": 620, "state": 0}],
+            "at": now_ms, "screen": [0, 0, 1280, 720],
+            "w": [[101, 0, "Code", "VS Code", 40, 40, 620, 620, 0]],
         }) + "\n",
         encoding="utf-8",
     )

@@ -96,13 +96,35 @@ internal sealed class ScreenCapture : IDisposable
         }
         FrameEvent = Native.CreateEvent(IntPtr.Zero, false, false, IntPtr.Zero);
         poolFormat = hdr ? DirectXPixelFormat.R16G16B16A16Float : DirectXPixelFormat.B8G8R8A8UIntNormalized;
-        item = CreateItem(target);
-        item.Closed += (_, _) => Closed?.Invoke();
-        poolSize = item.Size;
-        // 2 buffers (vs 4): OnFrame copies immediately and disposes; saves ~127 MiB VRAM at 4K FP16.
-        pool = Direct3D11CaptureFramePool.CreateFreeThreaded(gpu.WinRtDevice, poolFormat, 2, poolSize);
-        pool.FrameArrived += OnFrame;
-        session = pool.CreateCaptureSession(item);
+        try
+        {
+            item = CreateItem(target);
+            item.Closed += OnItemClosed;
+            poolSize = item.Size;
+            pool = Direct3D11CaptureFramePool.CreateFreeThreaded(gpu.WinRtDevice, poolFormat, 2, poolSize);
+            pool.FrameArrived += OnFrame;
+            session = pool.CreateCaptureSession(item);
+        }
+        catch
+        {
+            try
+            {
+                if (item is not null) item.Closed -= OnItemClosed;
+                if (pool is not null)
+                {
+                    pool.FrameArrived -= OnFrame;
+                    pool.Dispose();
+                }
+            }
+            catch (Exception) { }
+            if (FrameEvent != IntPtr.Zero)
+            {
+                Native.CloseHandle(FrameEvent);
+                FrameEvent = IntPtr.Zero;
+            }
+            FirstFrame.Dispose();
+            throw;
+        }
         session.IsCursorCaptureEnabled = true;
         try
         {
@@ -318,6 +340,8 @@ internal sealed class ScreenCapture : IDisposable
         }
     }
 
+    private void OnItemClosed(GraphicsCaptureItem sender, object args) => Closed?.Invoke();
+
     public void Dispose()
     {
         lock (gate)
@@ -327,6 +351,7 @@ internal sealed class ScreenCapture : IDisposable
 
         try
         {
+            item.Closed -= OnItemClosed;
             pool.FrameArrived -= OnFrame;
             session.Dispose();
             pool.Dispose();
