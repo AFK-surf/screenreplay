@@ -57,7 +57,7 @@ All recordings, thumbnails, and window indexes stay on your PC (`%LOCALAPPDATA%\
 
 ## Windows build
 
-Needs Windows 11, Visual Studio 2022 (with **Desktop development with C++**), .NET 10 SDK, Clang/LLVM (`clang`), and `pionc` (`PIONC` env var or `pionc` on `PATH`) with sibling `invar` and `pion-packages` checkouts matching `pion.toml`.
+Needs Windows 11, Visual Studio 2022 (with **Desktop development with C++**), .NET 10 SDK, Clang/LLVM (`clang`), and `pionc` (`PIONC` env var or `pionc` on `PATH`; it fetches Invar at the revision `pion.toml` and `pion.lock` pin, and the build puts the WebView2 SDK beside Invar's `host` package in pionc's git cache).
 
 ```powershell
 powershell -File scripts/build.ps1                     # Builds out\ScreenReplay.exe + out\ScreenReplayViewer.exe
@@ -67,7 +67,7 @@ powershell -File packaging/pack-msix.ps1 -Viewer out   # Builds Microsoft Store 
 
 ## macOS build
 
-Needs Xcode (Swift 6) and `pionc` (with sibling `invar` and `pion-packages` checkouts matching `pion.toml`). `bash scripts/build-mac.sh` builds `out/mac/ScreenReplay.app` and `out/mac/ScreenReplay-mac.zip` (ad hoc signed). The **macOS package** workflow (`.github/workflows/macos.yml`, run by hand or by the release workflow) builds the same, then signs it with AFK AI's Developer ID and notarizes it (`scripts/sign-mac.sh`, using the `MACOS_DEVELOPER_ID_KEYCHAIN_B64_1` / `_2` and `KEYCHAIN_PASSWORD_AFK` secrets). `packaging/publish-setup.ps1` takes that build of the commit it publishes and puts it on the download site and in `latest.json` (`-NoMac`: Windows only).
+Needs Xcode (Swift 6) and `pionc` (it fetches Invar at the revision `pion.toml` and `pion.lock` pin). `bash scripts/build-mac.sh` builds `out/mac/ScreenReplay.app` and `out/mac/ScreenReplay-mac.zip` (ad hoc signed). The **macOS package** workflow (`.github/workflows/macos.yml`, run by hand or by the release workflow) builds the same, then signs it with AFK AI's Developer ID and notarizes it (`scripts/sign-mac.sh`, using the `MACOS_DEVELOPER_ID_KEYCHAIN_B64_1` / `_2` and `KEYCHAIN_PASSWORD_AFK` secrets). `packaging/publish-setup.ps1` takes that build of the commit it publishes and puts it on the download site and in `latest.json` (`-NoMac`: Windows only).
 
 ## Releases
 

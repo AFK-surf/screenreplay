@@ -135,48 +135,6 @@ rp_buf_t rp_read(const uint8_t *path, int64_t path_len, double offset, int32_t l
   return b;
 }
 
-int32_t rp_local_offset(void) {
-  SYSTEMTIME utc, local;
-  GetSystemTime(&utc);
-  SystemTimeToTzSpecificLocalTime(NULL, &utc, &local);
-  FILETIME fu, fl;
-  SystemTimeToFileTime(&utc, &fu);
-  SystemTimeToFileTime(&local, &fl);
-  ULARGE_INTEGER a, b;
-  a.LowPart = fu.dwLowDateTime; a.HighPart = fu.dwHighDateTime;
-  b.LowPart = fl.dwLowDateTime; b.HighPart = fl.dwHighDateTime;
-  return (int32_t)(((LONGLONG)b.QuadPart - (LONGLONG)a.QuadPart) / 600000000LL);
-}
-
-int32_t rp_copy_file(const uint8_t *path, int64_t path_len) {
-  wchar_t *w = rp_wide_n(path, path_len);
-  if (!w) return 0;
-  size_t n = wcslen(w);
-  SIZE_T bytes = sizeof(DROPFILES) + (n + 2) * sizeof(wchar_t);
-  HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes);
-  int32_t ok = 0;
-  if (mem) {
-    DROPFILES *drop = (DROPFILES *)GlobalLock(mem);
-    if (drop) {
-      drop->pFiles = sizeof(DROPFILES);
-      drop->fWide = TRUE;
-      memcpy((char *)drop + sizeof(DROPFILES), w, n * sizeof(wchar_t));
-      GlobalUnlock(mem);
-    }
-    if (drop && OpenClipboard(NULL)) {
-      EmptyClipboard();
-      if (SetClipboardData(CF_HDROP, mem)) {
-        ok = 1;
-        mem = NULL;
-      }
-      CloseClipboard();
-    }
-    if (mem) GlobalFree(mem);
-  }
-  free(w);
-  return ok;
-}
-
 int32_t rp_launch_recorder(void) {
   wchar_t self[MAX_PATH];
   DWORD n = GetModuleFileNameW(NULL, self, MAX_PATH);
@@ -186,18 +144,6 @@ int32_t rp_launch_recorder(void) {
   wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - self), L"ScreenReplay.exe");
   INT_PTR r = (INT_PTR)ShellExecuteW(NULL, L"open", self, L"--background", NULL, SW_SHOWNORMAL);
   return r > 32;
-}
-
-rp_buf_t rp_exe_dir(void) {
-  wchar_t self[MAX_PATH];
-  DWORD n = GetModuleFileNameW(NULL, self, MAX_PATH);
-  if (n == 0 || n >= MAX_PATH) return rp_buf_empty();
-  wchar_t *slash = wcsrchr(self, L'\\');
-  if (slash) *slash = 0;
-  int k = WideCharToMultiByte(CP_UTF8, 0, self, -1, NULL, 0, NULL, NULL);
-  rp_buf_t out = rp_buf_alloc(k > 0 ? (size_t)(k - 1) : 0);
-  if (out && k > 1) WideCharToMultiByte(CP_UTF8, 0, self, -1, (char *)out, k - 1, NULL, NULL);
-  return out;
 }
 
 static HWND rp_main_window;
@@ -250,10 +196,6 @@ int32_t rp_system_light(void) {
   return v ? 1 : 0;
 }
 
-int32_t rp_system_chinese(void) {
-  return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE ? 1 : 0;
-}
-
 void rp_window_dark(int32_t on) {
   if (!rp_main_window || !IsWindow(rp_main_window)) {
     rp_main_window = NULL;
@@ -264,40 +206,8 @@ void rp_window_dark(int32_t on) {
   DwmSetWindowAttribute(rp_main_window, 20, &v, sizeof(v));
 }
 
-static BOOL CALLBACK rp_affinity_one(HWND hwnd, LPARAM on) {
-  DWORD pid = 0;
-  GetWindowThreadProcessId(hwnd, &pid);
-  if (pid == GetCurrentProcessId()) {
-    DWORD now = 0, want = on ? 0x11 /* WDA_EXCLUDEFROMCAPTURE */ : 0 /* WDA_NONE */;
-    if (!GetWindowDisplayAffinity(hwnd, &now) || now != want) SetWindowDisplayAffinity(hwnd, want);
-  }
-  return TRUE;
-}
-
-static BOOL CALLBACK rp_affinity_thread(HWND hwnd, LPARAM on) { return rp_affinity_one(hwnd, on); }
-
-static int rp_last_affinity = -1;
-
-void rp_hide_from_capture(int32_t on) {
-  static ULONGLONG walked = 0;
-  ULONGLONG now = GetTickCount64();
-  if (rp_last_affinity != on || now - walked >= 30000) {
-    rp_last_affinity = on;
-    walked = now;
-    EnumWindows(rp_affinity_one, (LPARAM)on);
-    return;
-  }
-  EnumThreadWindows(GetCurrentThreadId(), rp_affinity_thread, (LPARAM)on);
-}
-
 void rp_hide_cursor(void) {
   SetCursor(NULL);
-}
-
-int32_t rp_animations_off(void) {
-  BOOL on = TRUE;
-  if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0)) return 0;
-  return on ? 0 : 1;
 }
 
 static rp_buf_t rp_utf8(const wchar_t *w) {
@@ -727,15 +637,6 @@ rp_buf_t rp_pick_folder(void) {
   return rp_bytes(out, n > 1 ? n - 1 : 0);
 }
 
-double rp_disk_free(const uint8_t *dir, int64_t dir_len) {
-  wchar_t *w = rp_wide_n(dir, dir_len);
-  if (!w) return -1.0;
-  ULARGE_INTEGER free_bytes;
-  BOOL ok = GetDiskFreeSpaceExW(w, &free_bytes, NULL, NULL);
-  free(w);
-  return ok ? (double)free_bytes.QuadPart : -1.0;
-}
-
 static WNDPROC rp_tray_prev;
 static HHOOK rp_tray_mouse;
 static HWND rp_tray_hwnd;
@@ -992,7 +893,6 @@ int32_t rp_style_tray_win(int32_t wid, double w_pt, double h_pt, int32_t px, int
   SetWindowLongPtrW(h, GWL_EXSTYLE, (ex & ~(LONG_PTR)WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
   DWORD corner = 2;
   DwmSetWindowAttribute(h, 33, &corner, sizeof(corner));
-  if (rp_last_affinity >= 0) rp_affinity_one(h, (LPARAM)rp_last_affinity);
   int dpi = (int)GetDpiForWindow(h);
   int w = (int)(w_pt * dpi / 96.0 + 0.5);
   int hh = (int)(h_pt * dpi / 96.0 + 0.5);
@@ -1032,7 +932,6 @@ int32_t rp_style_note_win(int32_t wid, double w_pt, double h_pt) {
   SetWindowLongPtrW(h, GWL_EXSTYLE, (ex & ~(LONG_PTR)WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE);
   DWORD corner = 2;
   DwmSetWindowAttribute(h, 33, &corner, sizeof(corner));
-  if (rp_last_affinity >= 0) rp_affinity_one(h, (LPARAM)rp_last_affinity);
   if (rp_sub_note_hwnd != h) {
     rp_sub_note_hwnd = h;
     rp_sub_note_prev = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)rp_sub_note_proc);

@@ -5,7 +5,7 @@ import "ui"
 import "view"
 
 fn exe_dir() -> String {
-  text_of(rp_exe_dir())}
+  rp_exe_dir()}
 
 fn title_h() -> Double {
   if is_mac() {
@@ -206,7 +206,7 @@ fn title_bar(parent : view::View) -> Unit {
             if library_open.untracked() {
               rp_mkdirs(cstr(clips_dir())) |> ignore
               if rp_launch(cstr(clips_dir())) == 0 {
-                library_message.set(t("文件夹未能打开"))
+                say_library(t("文件夹未能打开"))
               }
               return
             }
@@ -793,7 +793,7 @@ fn replay_actions(root : view::View) -> Unit {
     } else if clipping.untracked() {
       clipping.set(false)
     } else {
-      saved.set("")
+      say_saved("")
     }
   })
   on("back5", fn() {
@@ -891,7 +891,7 @@ fn make_window(root : view::View) -> Unit {
   dev_pointer(root)
   let dev_saved = ui::env("REPLAY_DEV_SAVED")
   if dev_saved != "" {
-    saved.set(if dev_saved == "-" { t("正在保存…") } else { tf("已保存 {0} 的片段", ["0:30"]) })
+    say_saved(if dev_saved == "-" { t("正在保存…") } else { tf("已保存 {0} 的片段", ["0:30"]) })
     saved_path.set(if dev_saved == "-" { "" } else { dev_saved })
   }
   let top = root.box(fn(b) {

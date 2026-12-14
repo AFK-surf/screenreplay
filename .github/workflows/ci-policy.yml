@@ -1,7 +1,8 @@
 name: CI policy
 # The org-wide CI policy gate (AFK-surf/pion's check-ci-policy.sh) on every pull request and main push: 3-minute job
-# timeouts (only macos.yml:package's tag/dispatch notarization may take 15), timing steps, top-level concurrency, and no
-# heavy cache saves from pull requests.
+# timeouts (only macos.yml:package's tag/dispatch notarization may take 15), timing steps, top-level concurrency, no
+# heavy cache saves from pull requests, no pion.toml path dependency outside the repository (R3), and no native call
+# that std/* or pion-native covers (R2: none at all, no allowlist).
 on:
   pull_request:
   push:
@@ -13,10 +14,12 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   ci-policy:
-    uses: AFK-surf/pion/.github/workflows/reusable-ci-policy.yml@38caa7f2d9f37575ba2c9fc0bd6abe768ee045cd
+    uses: AFK-surf/pion/.github/workflows/reusable-ci-policy.yml@12911f5699625c216a5aa056d3637f5c66624d46
     with:
-      policy-ref: 38caa7f2d9f37575ba2c9fc0bd6abe768ee045cd
+      policy-ref: 12911f5699625c216a5aa056d3637f5c66624d46
       default-branch: main
       max-timeout: 3
       forbid-pr-cache-save: true
       allow-notarize-timeouts: macos.yml:package
+      check-path-deps: true
+      check-native-glue: true

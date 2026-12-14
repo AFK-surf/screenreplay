@@ -120,9 +120,11 @@ fn note_body(parent : view::View, title : () -> String, path : String, play : ()
     let even = fn(b : view::View) { b.grow(view::Live::Is(1.0)).lies_along(view::Live::Is(view::Lies::Middle)) |> ignore }
     even(text_button(acts, fn() { t("播放") }, play, icon="play", small=true))
     even(text_button(acts, fn() { if note_copied.get() == path { t("已复制") } else { t("复制") } }, fn() {
-        if rp_copy_file(cstr(path)) == 1 {
-          note_copied.set(path)
-        }
+        rp_copy_file_then(path, fn(ok) {
+          if ok {
+            note_copied.set(path)
+          }
+        })
       }, icon="copy", small=true))
     even(text_button(acts, fn() { t(if is_mac() { "在 Finder 中显示" } else { "打开位置" }) }, reveal, icon="folder", small=true))
   })

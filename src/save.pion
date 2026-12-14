@@ -490,10 +490,35 @@ fn save_clip(copy? : Bool) -> Unit {
   export_done.set(0.0)
   export_error.set("")
   if !export_open.untracked() {
-    saved.set(t("正在保存…"))
+    say_saved(t("正在保存…"))
     saved_path.set("")
   }
   follow_concat(out, partial, b - a)}
+
+// What the saved note says (`saved`), told apart from any said before it (`saved_said_seq`), so that a clipboard
+// answer coming late (saved_said) does not say over it.
+fn say_saved(s : String) -> Unit {
+  saved_said_seq.v += 1
+  saved.set(s)
+}
+
+// The clip saved at `out` said, and copied first where the person asked for it (`export_copy`): the clipboard's answer
+// comes as a frame begins, and is said only while `out` is still the clip last saved.
+fn saved_said(out : String, len : Double) -> Unit {
+  saved_said_seq.v += 1
+  let seq = saved_said_seq.v
+  let say = fn(copied : Bool) {
+    // (said only while nothing was said since: a saved note closed or another one said is not brought back)
+    if saved_said_seq.v == seq && saved_path.untracked() == out {
+      saved.set(tf(if copied { "已保存并复制 {0} 的片段" } else { "已保存 {0} 的片段" }, [clock(len)]))
+    }
+  }
+  if export_copy.v {
+    rp_copy_file_then(out, say)
+  } else {
+    say(false)
+  }
+}
 
 fn follow_concat(out : String, partial : String, len : Double) -> Unit {
   match rp_concat_state() {
@@ -509,16 +534,15 @@ fn follow_concat(out : String, partial : String, len : Double) -> Unit {
       export_out.set("")
       set_export_busy(false)
       if r == 0 {
-        let copied = export_copy.v && rp_copy_file(cstr(out)) == 1
-        saved.set(tf(if copied { "已保存并复制 {0} 的片段" } else { "已保存 {0} 的片段" }, [clock(len)]))
         saved_path.set(out)
+        saved_said(out, len)
         export_open.set(false)
         clipping.set(false)
       } else if !cancelled {
         if export_open.untracked() {
           export_error.set(tf("没能保存（{0}）", [r.to_string()]))
         } else {
-          saved.set(tf("没能保存（{0}）", [r.to_string()]))
+          say_saved(tf("没能保存（{0}）", [r.to_string()]))
           saved_path.set("")
         }
       }
@@ -592,14 +616,8 @@ fn follow_export(root : view::View) -> Unit {
       root.at_moment(now() + 100.0, fn() { follow_export(root) }) |> ignore
     }
     2 => {
-      let copied = export_copy.v && rp_copy_file(cstr(out)) == 1
-      let len = signals::untracked(clip_out_len)
-      saved.set(
-        tf(if copied { "已保存并复制 {0} 的片段" } else { "已保存 {0} 的片段" }, [
-          clock(len),
-        ]),
-      )
       saved_path.set(out)
+      saved_said(out, signals::untracked(clip_out_len))
       export_out.set("")
       set_export_busy(false)
       export_open.set(false)
@@ -1145,7 +1163,7 @@ fn saved_note(parent : view::View) -> Unit {
       n.pick(fn() { now_said().1 }, fn(b, path) {
         b.height(view::Live::Is(Some(if path == "" { note_line_h } else { note_clip_h }))) |> ignore
         note_body(b, fn() { now_said().0 }, path, fn() { open_clip_player(path) }, fn() { rp_reveal(cstr(path)) }, fn() {
-          saved.set("")
+          say_saved("")
         }, warning=path == "" && now_said().0.starts_with(t("没能")), mark=if path == "" { "info" } else { "check-circle" })
       }, at_once=true)
     })

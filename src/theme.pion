@@ -1,3 +1,4 @@
+import "hostapi"
 import "utf16"
 import "motion"
 import "signals"
@@ -58,8 +59,8 @@ fn save_prefs() -> Unit {
 
 fn ask_system(root : view::View) -> Unit {
   system_light.set(rp_system_light() == 1)
-  system_chinese.set(rp_system_chinese() == 1)
-  still_motion.set(rp_animations_off() == 1)
+  system_chinese.set(rp_system_chinese())
+  still_motion.set(hostapi::reduce_motion())
   // Reload prefs/settings on mtime change so other processes (tray/note) stay in sync.
   let written = rp_modified(cstr(viewer_path()))
   if written != viewer_seen.v {
@@ -84,7 +85,7 @@ fn ask_system(root : view::View) -> Unit {
     settings_seen.v = set_written
     load_settings()
   }
-  rp_hide_from_capture(if hidden_from_capture.untracked() { 1 } else { 0 })
+  rp_hide_from_capture(hidden_from_capture.untracked())
   again(root, 1000.0, fn() { ask_system(root) })}
 
 fn keep_theme(root : view::View) -> Unit {
