@@ -675,10 +675,12 @@ Made make_thumbs(IWICImagingFactory *wic, GpuIndexer *gpu, const std::wstring &p
     release(got);
     if (!fw || !fh) break;
     room.reset(new Room(!(gpu && gpu->manager) && (uint64_t)fw * fh > 2560ull * 1440ull ? 3 : 1));
-    int w = kThumbW, h = std::max(1, (int)((int64_t)kThumbW * fh / fw));
+    int w = kThumbW, h = (int)((int64_t)kThumbW * fh / fw);
+    if (h < 1) h = 1;
     if (h > kThumbH) {
       h = kThumbH;
-      w = std::max(1, (int)((int64_t)kThumbH * fw / fh));
+      w = (int)((int64_t)kThumbH * fw / fh);
+      if (w < 1) w = 1;
     }
     LONGLONG last = -1;
     LONGLONG end = (LONGLONG)(dur_ms * 10000.0);
@@ -754,8 +756,9 @@ Made make_thumbs(IWICImagingFactory *wic, GpuIndexer *gpu, const std::wstring &p
           if (pitch == 0) pitch = (LONG)sw;
           if (pitch < 0) {
             size_t ap = (size_t)(-pitch);
+            UINT32 uv_rows = sh / 2;
             y_ptr = data + (size_t)(sh - 1) * ap;
-            uv_ptr = data + (size_t)sh * ap + (size_t)(std::max<UINT32>(1, sh / 2) - 1) * ap;
+            uv_ptr = data + (size_t)sh * ap + (size_t)(uv_rows > 1 ? uv_rows - 1 : 0) * ap;
           } else {
             y_ptr = data;
             uv_ptr = data + (ptrdiff_t)pitch * (ptrdiff_t)sh;
