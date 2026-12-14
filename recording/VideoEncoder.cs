@@ -124,14 +124,15 @@ internal sealed unsafe class VideoEncoder : IDisposable
 
     private void ReleaseInitResources()
     {
+        disposed = true;
         outputType.Dispose();
         Native.Release(codecApi);
-        codecApi = IntPtr.Zero;
         Native.Release(events);
-        events = IntPtr.Zero;
         try { activate.ShutdownObject(); } catch (Exception) { }
         mft.Dispose();
         activate.Dispose();
+        needInput.Dispose();
+        drained.Dispose();
     }
 
     private static List<IMFActivate?> Candidates(Gpu gpu, bool hevc)
