@@ -100,15 +100,17 @@ pub struct Deck {
   mut stalled_pump : Bool
   mut later : Option[Double]
   mut step_to : Option[(Double, Bool)]
+  with_audio : Bool
   sound : Sound
 }
 
-fn Deck::new(count~ : () -> Int, file~ : (Int) -> String, start~ : (Int) -> Double, dur~ : (Int) -> Double, span~ : () -> Double, play~ : signals::Signal[Play], speed? : () -> Double, wants~ : () -> Bool, held? : () -> Bool, stops? : (Double) -> Bool, ended~ : () -> Unit, went? : () -> Unit, on_shown? : (Double) -> Unit, shape~ : signals::Signal[Double]) -> Deck {
+fn Deck::new(count~ : () -> Int, file~ : (Int) -> String, start~ : (Int) -> Double, dur~ : (Int) -> Double, span~ : () -> Double, play~ : signals::Signal[Play], speed? : () -> Double, wants~ : () -> Bool, held? : () -> Bool, stops? : (Double) -> Bool, ended~ : () -> Unit, went? : () -> Unit, on_shown? : (Double) -> Unit, with_audio? : Bool, shape~ : signals::Signal[Double]) -> Deck {
   let speed = match speed { Some(__mbt_v) => __mbt_v, None => fn() { 1.0 } }
   let held = match held { Some(__mbt_v) => __mbt_v, None => fn() { false } }
   let stops = match stops { Some(__mbt_v) => __mbt_v, None => fn(_) { false } }
   let went = match went { Some(__mbt_v) => __mbt_v, None => fn() {  } }
   let on_shown = match on_shown { Some(__mbt_v) => __mbt_v, None => fn(_) {  } }
+  let with_audio = match with_audio { Some(__mbt_v) => __mbt_v, None => true }
 
   Deck::{
     count: count,
@@ -152,6 +154,7 @@ fn Deck::new(count~ : () -> Int, file~ : (Int) -> String, start~ : (Int) -> Doub
     stalled_pump: false,
     later: Option::None,
     step_to: Option::None,
+    with_audio: with_audio,
     sound: Sound::new(),
   }}
 
@@ -453,13 +456,14 @@ fn Deck::open(self : Deck, i : Int) -> Bool {
       if t.shown_h > 0 {
         self.shape.set(t.shown_w.to_double() / t.shown_h.to_double())
       }
-      // Prime AAC decoder and audio voice with silent packet immediately cancelled (host starts at >=100 ms queued), avoiding ~60 ms hitch on first play.
-      match track_of(path, "soun") {
-        Option::Some(a) if self.sound.dec == 0 && a.codec == "mp4a" && self.sound_decoder(a) => {
-          s.audio(bytes_make(3840, 0.to_byte()))
-          s.audio("".to_bytes())
+      if self.with_audio {
+        match track_of(path, "soun") {
+          Option::Some(a) if self.sound.dec == 0 && a.codec == "mp4a" && self.sound_decoder(a) => {
+            s.audio(Bytes::new(3840))
+            s.audio("".to_bytes())
+          }
+          _ => ()
         }
-        _ => ()
       }
       true
     }
@@ -1181,6 +1185,7 @@ fn hover_deck() -> Deck {
         held=fn() { true },
         ended=fn() { () },
         on_shown=fn(ts) { hover_shown_at.set(ts / 1000.0) },
+        with_audio=false,
         shape=hover_aspect,
       )
       hover_deck_made.v = Some(d)

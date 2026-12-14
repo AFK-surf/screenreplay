@@ -542,7 +542,10 @@ struct NvEncExporter::Impl {
     dev_ref = dev;
 
     dll = LoadLibraryW(L"nvEncodeAPI64.dll");
-    if (!dll) return false;
+    if (!dll) {
+      cleanup_nvenc();
+      return false;
+    }
     auto get_max_ver = (PFN_NvEncodeAPIGetMaxSupportedVersion)GetProcAddress(dll, "NvEncodeAPIGetMaxSupportedVersion");
     auto create_inst = (PFN_NvEncodeAPICreateInstance)GetProcAddress(dll, "NvEncodeAPICreateInstance");
     if (!get_max_ver || !create_inst) {
@@ -893,6 +896,7 @@ struct NvEncExporter::Impl {
     ComPtr<IMFMediaType> vid_mt;
     if (FAILED(MFCreateMediaType(&vid_mt))) {
       writer.Reset();
+      DeleteFileW(out_path.c_str());
       cleanup_nvenc();
       return false;
     }
@@ -1005,7 +1009,6 @@ struct NvEncExporter::Impl {
       if (!drain_ready(true)) return false;
     }
     int idx = next_slot;
-    next_slot = (next_slot + 1) % (int)pool.size();
     Slot &s = pool[(size_t)idx];
     if (s.in_flight) {
       if (!drain_ready(true)) return false;
@@ -1089,6 +1092,7 @@ struct NvEncExporter::Impl {
       return false;
     }
     s.in_flight = true;
+    next_slot = (idx + 1) % (int)pool.size();
     inflight.push_back(idx);
     if (use_dts) input_pts.push_back(pts);
     return true;

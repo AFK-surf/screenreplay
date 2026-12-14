@@ -174,12 +174,13 @@ Gif *gif_of(const std::string &path) {
 }
 
 bool draw_frame(Gif *g, int k, std::vector<uint8_t> &canvas) {
+  @autoreleasepool {
   NSDictionary *opts = @{(id)kCGImageSourceShouldCache : @NO};
   CGImageRef img = CGImageSourceCreateImageAtIndex(g->src, (size_t)k, (__bridge CFDictionaryRef)opts);
   if (!img) return false;
   int iw = (int)CGImageGetWidth(img);
   int ih = (int)CGImageGetHeight(img);
-  if (iw <= 0 || ih <= 0) {
+  if (iw <= 0 || ih <= 0 || (int64_t)iw * (int64_t)ih > 16000000) {
     CGImageRelease(img);
     return false;
   }
@@ -235,6 +236,7 @@ bool draw_frame(Gif *g, int k, std::vector<uint8_t> &canvas) {
     }
   }
   return true;
+  }
 }
 
 void leave_frame(Gif *g, int k, const std::vector<uint8_t> &shown, std::vector<uint8_t> &base) {

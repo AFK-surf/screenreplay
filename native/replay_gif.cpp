@@ -69,7 +69,11 @@ Gif *gif_of(const char *path) {
   if (open_gif && open_gif->path == path) return open_gif;
   delete open_gif;
   open_gif = nullptr;
-  CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  static thread_local bool co_init = false;
+  if (!co_init) {
+    co_init = true;
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  }
   Gif *g = new Gif;
   g->path = path;
   bool ok = false;
@@ -137,6 +141,7 @@ bool draw(Gif *g, int k, std::vector<uint8_t> &canvas) {
                                 WICBitmapPaletteTypeCustom)))
       break;
     const GifFrame &fr = g->frames[k];
+    if (fr.w <= 0 || fr.h <= 0 || (int64_t)fr.w * fr.h > 16 * 1024 * 1024) break;
     std::vector<uint8_t> px((size_t)fr.w * fr.h * 4);
     if (FAILED(conv->CopyPixels(nullptr, fr.w * 4, (UINT)px.size(), px.data()))) break;
     for (int y = 0; y < fr.h; y++) {

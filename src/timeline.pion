@@ -240,11 +240,22 @@ fn next_mark(dir : Int) -> Option[Double] {
   }
   best}
 
+fn marks_has(at : Double) -> Bool {
+  for m in marks {
+    if (m - at).abs() < 1.0 {
+      return true
+    }
+  }
+  false
+}
+
 fn add_marker(at : Double) -> Unit {
   let abs = (t0() + at).round()
   if rp_append(cstr(pjoin(root_dir(), "markers.jsonl")), utf16::encode_utf8("{\"at\":\{abs.to_int64()}}\n")) == 1 {
-    marks.push(abs)
-    arr_sort_double(marks)
+    if !marks_has(abs) {
+      marks.push(abs)
+      arr_sort_double(marks)
+    }
     just_marked.v = abs
     data_changed()
     tell(tf("已在 {0} 加标记", [wall(abs)]), icon="check-circle")
@@ -283,10 +294,19 @@ fn remove_marker(abs : Double) -> Unit {
       _ => if line.trim() != "" { kept.push(line) }
     }
   }
-  rp_write(cstr(path), utf16::encode_utf8(kept.join("\n") + (if kept.is_empty() { "" } else { "\n" }))) |> ignore
-  match arr_search_double(marks, abs) {
-    Option::Some(i) => arr_remove(marks, i) |> ignore
-    Option::None => ()
+  let written = kept.join("\n") + (if kept.is_empty() { "" } else { "\n" })
+  let bytes = utf16::encode_utf8(written)
+  if rp_write(cstr(path), bytes) == 1 {
+    marks_read.v = bytes.length().to_double()
+    marks_tail.v = ""
+    marks_head.v = if bytes.length() > 0 { text_of(bytes_slice(bytes, 0, imin(48, bytes.length()))) } else { "" }
+  }
+  let mut i = marks.length() - 1
+  while i >= 0 {
+    if (marks[i] - abs).abs() < 1.0 {
+      arr_remove(marks, i) |> ignore
+    }
+    i -= 1
   }
   data_changed()}
 
@@ -306,7 +326,8 @@ fn ago(at : Double) -> String {
 
 fn month_day(m : Int, d : Int) -> String {
   let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-  tf("{0}月{1}日", [m.to_string(), d.to_string(), names[(m - 1) % 12]])}
+  let idx = ((m - 1) % 12 + 12) % 12
+  tf("{0}月{1}日", [m.to_string(), d.to_string(), names[idx]])}
 
 fn local_day(at : Double) -> Int {
   ((at + rp_local_offset().to_double() * 60000.0) / 86400000.0).floor().to_int()}

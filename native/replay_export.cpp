@@ -1054,7 +1054,8 @@ class Av1Sized {
     LARGE_INTEGER p;
     p.QuadPart = (LONGLONG)at;
     DWORD put = 0;
-    if (!SetFilePointerEx(f_, p, nullptr, FILE_BEGIN) || !WriteFile(f_, from, n, &put, nullptr)) hr_ = HRESULT_FROM_WIN32(GetLastError());
+    if (!SetFilePointerEx(f_, p, nullptr, FILE_BEGIN) || !WriteFile(f_, from, n, &put, nullptr) || put != n)
+      hr_ = HRESULT_FROM_WIN32(GetLastError());
   }
 
   static uint32_t be32(const uint8_t *b) { return (uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3]; }
@@ -1114,29 +1115,44 @@ class Av1Sized {
     const auto entries = boxes(stsd->body + 8, stsd->end);
     if (entries.empty() || strcmp(entries[0].type, "av01") != 0) return;
     const Box &av01 = entries[0];
+    if (av01.body + 28 > av01.end) return;
     const uint8_t wh[4] = {(uint8_t)(w_ >> 8), (uint8_t)w_, (uint8_t)(h_ >> 8), (uint8_t)h_};
     write(av01.body + 24, wh, 4);
-    if (const Box *c = find(boxes(av01.body + 78, av01.end), "av1C")) in_place(c->body + 4, c->end - c->body - 4);
+    if (av01.body + 78 <= av01.end) {
+      if (const Box *c = find(boxes(av01.body + 78, av01.end), "av1C")) {
+        if (c->end >= c->body + 4) in_place(c->body + 4, c->end - c->body - 4);
+      }
+    }
     const Box *stsz = find(stbl, "stsz"), *stsc = find(stbl, "stsc"), *stss = find(stbl, "stss");
     const Box *stco = find(stbl, "stco"), *co64 = find(stbl, "co64");
     if (!stsz || !stsc || !stss || !(stco || co64)) return;
     std::vector<uint8_t> z(stsz->end - stsz->body), c((stco ? stco : co64)->end - (stco ? stco : co64)->body);
     std::vector<uint8_t> r(stsc->end - stsc->body), k(stss->end - stss->body);
+    if (z.size() < 12 || c.size() < 8 || r.size() < 8 || k.size() < 8) return;
     if (!read(stsz->body, z.data(), (DWORD)z.size()) || !read((stco ? stco : co64)->body, c.data(), (DWORD)c.size()) ||
         !read(stsc->body, r.data(), (DWORD)r.size()) || !read(stss->body, k.data(), (DWORD)k.size()))
       return;
     const uint32_t fixed = be32(&z[4]), count = be32(&z[8]);
+    if (count > 10000000u) return;
     const uint32_t chunks = be32(&c[4]), runs = be32(&r[4]), keys = be32(&k[4]);
     std::vector<uint64_t> at(count, 0);
     std::vector<uint32_t> size(count, fixed);
     if (!fixed)
       for (uint32_t i = 0; i < count && 12 + 4 * (size_t)i + 4 <= z.size(); i++) size[i] = be32(&z[12 + 4 * i]);
+    const size_t chunk_stride = stco ? 4 : 8;
+    const uint32_t max_chunks = (uint32_t)std::min<size_t>(chunks, (c.size() - 8) / chunk_stride);
     uint32_t n = 0;
     for (uint32_t i = 0; i < runs && 8 + 12 * (size_t)i + 12 <= r.size(); i++) {
-      const uint32_t first = be32(&r[8 + 12 * i]) - 1, per = be32(&r[12 + 12 * i]);
-      const uint32_t last = i + 1 < runs ? be32(&r[8 + 12 * (i + 1)]) - 1 : chunks;
-      for (uint32_t ch = first; ch < last && ch < chunks; ch++) {
-        uint64_t place = stco ? be32(&c[8 + 4 * ch]) : ((uint64_t)be32(&c[8 + 8 * ch]) << 32 | be32(&c[12 + 8 * ch]));
+      const uint32_t raw_first = be32(&r[8 + 12 * i]);
+      const uint32_t per = be32(&r[12 + 12 * i]);
+      if (raw_first == 0 || per == 0) continue;
+      const uint32_t first = raw_first - 1;
+      const uint32_t last = (i + 1 < runs && 8 + 12 * (size_t)(i + 1) + 4 <= r.size())
+                                ? (be32(&r[8 + 12 * (i + 1)]) > 0 ? be32(&r[8 + 12 * (i + 1)]) - 1 : max_chunks)
+                                : max_chunks;
+      for (uint32_t ch = first; ch < last && ch < max_chunks; ch++) {
+        uint64_t place = stco ? be32(&c[8 + 4 * (size_t)ch])
+                              : ((uint64_t)be32(&c[8 + 8 * (size_t)ch]) << 32 | be32(&c[12 + 8 * (size_t)ch]));
         for (uint32_t j = 0; j < per && n < count; j++, n++) {
           at[n] = place;
           place += size[n];
@@ -1144,7 +1160,9 @@ class Av1Sized {
       }
     }
     for (uint32_t i = 0; i < keys && 8 + 4 * (size_t)i + 4 <= k.size(); i++) {
-      const uint32_t s = be32(&k[8 + 4 * i]) - 1;
+      const uint32_t raw_s = be32(&k[8 + 4 * i]);
+      if (raw_s == 0) continue;
+      const uint32_t s = raw_s - 1;
       if (s < n) in_place(at[s], size[s]);
     }
   }
@@ -1159,7 +1177,7 @@ class Av1Sized {
       const int type = (h >> 3) & 15, ext = (h >> 2) & 1, has_size = (h >> 1) & 1;
       size_t q = p + 1 + ext, len = 0;
       if (has_size) {
-        for (int i = 0; q < b.size(); i++) {
+        for (int i = 0; i < 8 && q < b.size(); i++) {
           const uint8_t x = b[q++];
           len |= (size_t)(x & 0x7F) << (7 * i);
           if (!(x & 0x80)) break;
@@ -1807,8 +1825,8 @@ uint64_t estimate_taken = 0;  // guarded by estimate_mu
 bool estimate_quit = false;
 
 void estimate_loop() {
-  CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-  MFStartup(MF_VERSION, MFSTARTUP_LITE);
+  HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  HRESULT mf = MFStartup(MF_VERSION, MFSTARTUP_LITE);
   for (;;) {
     Job job;
     uint64_t gen = 0;
@@ -1822,12 +1840,12 @@ void estimate_loop() {
       estimate_stop.store(false);
     }
     double bytes = 0;
-    HRESULT hr = estimate(job, estimate_stop, &bytes);
+    HRESULT hr = SUCCEEDED(mf) ? estimate(job, estimate_stop, &bytes) : mf;
     std::lock_guard<std::mutex> lock(estimate_mu);
     if (gen == estimate_gen && !estimate_stop.load()) estimated.store(SUCCEEDED(hr) ? bytes : -2.0);
   }
-  MFShutdown();
-  CoUninitialize();
+  if (SUCCEEDED(mf)) MFShutdown();
+  if (SUCCEEDED(co)) CoUninitialize();
 }
 
 }
@@ -1863,25 +1881,30 @@ extern "C" int32_t rp_export_start(const uint8_t *plan, int64_t plan_len, const 
   failure.store(0);
   state.store(1);
   exit_registered();
-  worker = std::thread([job]() {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    MFStartup(MF_VERSION, MFSTARTUP_LITE);
-    HRESULT hr = run(job, cancel, progress);
-    MFShutdown();
-    CoUninitialize();
-    const std::wstring partial = partial_of(job);
-    if (hr == E_ABORT) {
-      DeleteFileW(partial.c_str());
-      state.store(-2);
-    } else if (FAILED(hr)) {
-      failure.store((long)hr);
-      DeleteFileW(partial.c_str());
-      state.store(-1);
-    } else {
-      progress.store(1.0);
-      state.store(2);
-    }
-  });
+  try {
+    worker = std::thread([job]() {
+      HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+      HRESULT mf = MFStartup(MF_VERSION, MFSTARTUP_LITE);
+      HRESULT hr = SUCCEEDED(mf) ? run(job, cancel, progress) : mf;
+      if (SUCCEEDED(mf)) MFShutdown();
+      if (SUCCEEDED(co)) CoUninitialize();
+      const std::wstring partial = partial_of(job);
+      if (hr == E_ABORT) {
+        DeleteFileW(partial.c_str());
+        state.store(-2);
+      } else if (FAILED(hr)) {
+        failure.store((long)hr);
+        DeleteFileW(partial.c_str());
+        state.store(-1);
+      } else {
+        progress.store(1.0);
+        state.store(2);
+      }
+    });
+  } catch (...) {
+    state.store(0);
+    return -1;
+  }
   return 0;
 }
 

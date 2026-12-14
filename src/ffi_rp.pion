@@ -88,6 +88,16 @@ fn rp_list_clips(dir : Bytes) -> Bytes {
   rp_list_with_exts(dir, [".mp4", ".gif"])
 }
 
+fn rp_dir_exists(path : String) -> Bool {
+  if path == "" {
+    return false
+  }
+  match rp_world_slot.w {
+    None => false
+    Some(w) => fs_is_dir(w, path)
+  }
+}
+
 fn rp_size(path : Bytes) -> Double {
   let p = rp_cstr_to_string(path)
   if p == "" {

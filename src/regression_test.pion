@@ -540,3 +540,60 @@ test "dragging clip start/end handles previews the dragged boundary frame" {
 
   t.dispose()
 }
+
+test "month_day handles zero month and English save failure warning prefix matches" {
+  test_reset_fixture()
+  language.set("en")
+  let md0 = month_day(0, 5)
+  assert_true(md0.length() > 0, "month_day(0, 5) non-empty")
+  let fail_msg = tf("没能保存（{0}）", ["-1"])
+  assert_true(fail_msg.starts_with(t("没能")), "English save failure starts with t(\"没能\")")
+  assert_true(t("关闭菜单") == "Close menu", "Close menu translated")
+  assert_true(t("菜单") == "Menu", "Menu translated")
+  language.set("zh")
+  assert_true(tf("没能保存（{0}）", ["-1"]).starts_with(t("没能")), "Chinese save failure starts with t(\"没能\")")
+}
+
+test "export_bytes respects app_filter clip_spans" {
+  test_reset_fixture()
+  clipping.set(true)
+  clip_a.set(0.0)
+  clip_b.set(90000.0)
+  export_mode.set(0)
+  let full_bytes = export_bytes()
+  assert_true((full_bytes - 45000000.0).abs() < 1000.0, "unfiltered lossless bytes")
+  app_filter.set(["Code"])
+  let filtered_bytes = export_bytes()
+  assert_true(filtered_bytes < full_bytes * 0.6, "filtered lossless bytes exclude skipped middle stretch")
+  export_mode.set(1)
+  export_size.set(0)
+  let by_size = export_bytes()
+  assert_true(by_size <= 10.5 * 1048576.0, "by-size estimate uses kept duration, not full span")
+}
+
+test "ticks_in jumps over multi-day folded gap without stalling" {
+  test_reset_fixture()
+  segs.clear()
+  apps.clear()
+  let base = 1795600000000.0
+  let gap = 10.0 * 86400000.0
+  segs.push(Seg::{ path: "seg1.mp4", start: base, dur: 30000.0, size: 1000000.0, fps: 30 })
+  segs.push(Seg::{ path: "seg2.mp4", start: base + 30000.0 + gap, dur: 30000.0, size: 1000000.0, fps: 30 })
+  fold_gaps.set(true)
+  data_changed()
+  view_duration.set(60000.0)
+  let ticks = ticks_in(0.0, ax_span(view_len()), 5000.0)
+  assert_true(ticks.length() >= 4 && ticks.length() <= 20, "bounded ticks across 10-day folded gap")
+  for tk in ticks {
+    assert_true(tick_kept(tk.at), "every emitted tick lies inside kept stretches")
+  }
+}
+
+test "mp4_trak rejects truncated boxes and zero movie_scale safely" {
+  let empty = "".to_bytes()
+  assert_true(mp4_trak(empty, 0, 0, 0) is None, "empty trak returns None")
+  let tiny = "12345678".to_bytes()
+  assert_true(mp4_trak(tiny, 0, tiny.length(), 0) is None, "tiny trak returns None")
+  assert_true(!hover_deck().with_audio, "hover_deck disables audio priming")
+  assert_true(native().with_audio, "main native deck keeps audio priming")
+}

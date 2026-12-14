@@ -9,7 +9,7 @@ fn clips_dir() -> String {
     } else {
       // Preserve existing "回放" folder even when UI language is English.
       let videos = ui::env("USERPROFILE") + "\\Videos\\"
-      if is_english() && rp_size(cstr(videos + "回放")) < 0.0 { videos + "Replay" } else { videos + "回放" }
+      if is_english() && !rp_dir_exists(videos + "回放") { videos + "Replay" } else { videos + "回放" }
     }
   })}
 
@@ -63,6 +63,9 @@ fn clip_length(path : String) -> Double {
   match track_of(path, "vide") {
     Option::Some(t) => {
       let n = t.samples.length()
+      if n <= 0 {
+        return 1.0
+      }
       let last = sample_ms(t, n - 1)
       let step = if n > 1 { (last - sample_ms(t, 0)) / (n - 1).to_double() } else { 0.0 }
       dmax(1.0, last + step)

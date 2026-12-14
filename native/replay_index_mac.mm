@@ -142,6 +142,15 @@ static bool mkdirs_path(const std::string &dir) {
 bool load_thumbs(const std::string &file, std::vector<Thumb> &out) {
   FILE *f = fopen(file.c_str(), "rb");
   if (!f) return false;
+  if (fseeko(f, 0, SEEK_END) != 0) {
+    fclose(f);
+    return false;
+  }
+  int64_t fsz = (int64_t)ftello(f);
+  if (fsz < 8 || fseeko(f, 0, SEEK_SET) != 0) {
+    fclose(f);
+    return false;
+  }
   bool ok = false;
   char magic[4];
   uint32_t n = 0;
@@ -157,7 +166,10 @@ bool load_thumbs(const std::string &file, std::vector<Thumb> &out) {
       }
       t.off = (int64_t)ftello(f);
       t.len = len;
-      if (fseeko(f, (off_t)len, SEEK_CUR) != 0) ok = false;
+      if (t.off < 0 || (int64_t)len > fsz - t.off || fseeko(f, (off_t)len, SEEK_CUR) != 0) {
+        ok = false;
+        break;
+      }
       out.push_back(std::move(t));
     }
   }
@@ -186,7 +198,7 @@ void save_cache(const std::string &cdir, const std::string &stem, std::vector<Th
     if (len) fwrite(t.jpeg.data(), 1, len, f);
   }
   bool ok = ferror(f) == 0;
-  fclose(f);
+  if (fclose(f) != 0) ok = false;
   forget_open(file);
   if (ok && rename(tmp.c_str(), file.c_str()) == 0) {
     for (size_t k = 0; k < thumbs.size(); k++) {

@@ -91,13 +91,22 @@ static bool parse_export_job(const std::string &plan_str, const std::string &cro
         continue;
       }
       if (!s.path.empty() && s.end_ms > s.trim_ms) {
-        double seg_end = s.offset_ms + (s.end_ms - s.trim_ms);
-        if (seg_end > job.total_ms) job.total_ms = seg_end;
         job.segs.push_back(std::move(s));
       }
     }
   }
-  if (job.segs.empty() || job.total_ms <= 0.0) return false;
+  if (job.segs.empty()) return false;
+  const double first_trim = job.segs[0].trim_ms;
+  for (auto &s : job.segs) {
+    if (s.offset_ms != 0.0) s.offset_ms = std::max(0.0, s.offset_ms - first_trim);
+  }
+  job.segs[0].offset_ms = 0.0;
+  job.total_ms = 0.0;
+  for (const auto &s : job.segs) {
+    double seg_end = s.offset_ms + (s.end_ms - s.trim_ms);
+    if (seg_end > job.total_ms) job.total_ms = seg_end;
+  }
+  if (job.total_ms <= 0.0) return false;
 
   if (!crops_str.empty()) {
     std::istringstream cs(crops_str);
@@ -106,7 +115,7 @@ static bool parse_export_job(const std::string &plan_str, const std::string &cro
       if (!line.empty() && line.back() == '\r') line.pop_back();
       if (line.empty()) continue;
       double at = 0, x = 0, y = 0, w = 0, h = 0;
-      if (sscanf(line.c_str(), "%lf\t%lf\t%lf\t%lf\t%lf", &at, &x, &y, &w, &h) == 5 && w > 0 && h > 0) {
+      if (sscanf(line.c_str(), "%lf\t%lf\t%lf\t%lf\t%lf", &at, &x, &y, &w, &h) == 5 && w >= 0 && h >= 0) {
         job.crops.push_back({at, x, y, w, h});
       }
     }
@@ -126,38 +135,38 @@ static CropStep crop_at(const std::vector<CropStep> &crops, double clip_ms) {
 }
 
 static bool render_cropped_pixelbuffer(CIContext *ciCtx, CVPixelBufferRef srcBuf,
-                                       double scale, const CropStep &crop,
+                                       bool has_crops, const CropStep &crop,
                                        CVPixelBufferRef dstBuf, int dstW, int dstH) {
   if (!ciCtx || !srcBuf || !dstBuf) return false;
   @autoreleasepool {
-    CIImage *img = [CIImage imageWithCVPixelBuffer:srcBuf];
-    if (!img) return false;
-    CGRect ext = img.extent;
-    if (ext.size.width <= 0 || ext.size.height <= 0) return false;
+    CIImage *img = nullptr;
+    if (has_crops && (crop.w <= 0.0 || crop.h <= 0.0)) {
+      img = [[CIImage imageWithColor:[CIColor colorWithRed:0 green:0 blue:0 alpha:1]]
+          imageByCroppingToRect:CGRectMake(0, 0, dstW, dstH)];
+    } else {
+      img = [CIImage imageWithCVPixelBuffer:srcBuf];
+      if (!img) return false;
+      CGRect ext = img.extent;
+      if (ext.size.width <= 0 || ext.size.height <= 0) return false;
 
-    if (scale > 0.0 && scale < 0.9999) {
-      img = [img imageByApplyingTransform:CGAffineTransformMakeScale(scale, scale)];
-      ext = img.extent;
-    }
+      if (crop.w > 0 && crop.h > 0) {
+        double cx = std::max(0.0, std::min((double)ext.size.width - 1.0, crop.x));
+        double cy_top = std::max(0.0, std::min((double)ext.size.height - 1.0, crop.y));
+        double cw = std::max(1.0, std::min((double)ext.size.width - cx, crop.w));
+        double ch = std::max(1.0, std::min((double)ext.size.height - cy_top, crop.h));
+        double cy_bottom = (double)ext.size.height - cy_top - ch;
+        CGRect rect = CGRectMake(ext.origin.x + cx, ext.origin.y + cy_bottom, cw, ch);
+        img = [img imageByCroppingToRect:rect];
+        img = [img imageByApplyingTransform:CGAffineTransformMakeTranslation(-rect.origin.x, -rect.origin.y)];
+        ext = img.extent;
+      }
 
-    if (crop.w > 0 && crop.h > 0) {
-      // `crop` uses top-left origin; CoreImage uses bottom-left origin.
-      double cx = std::max(0.0, std::min((double)ext.size.width - 1.0, crop.x));
-      double cy_top = std::max(0.0, std::min((double)ext.size.height - 1.0, crop.y));
-      double cw = std::max(1.0, std::min((double)ext.size.width - cx, crop.w));
-      double ch = std::max(1.0, std::min((double)ext.size.height - cy_top, crop.h));
-      double cy_bottom = (double)ext.size.height - cy_top - ch;
-      CGRect rect = CGRectMake(ext.origin.x + cx, ext.origin.y + cy_bottom, cw, ch);
-      img = [img imageByCroppingToRect:rect];
-      img = [img imageByApplyingTransform:CGAffineTransformMakeTranslation(-rect.origin.x, -rect.origin.y)];
-      ext = img.extent;
-    }
-
-    if (ext.size.width <= 0 || ext.size.height <= 0) return false;
-    double sx = (double)dstW / ext.size.width;
-    double sy = (double)dstH / ext.size.height;
-    if (std::abs(sx - 1.0) > 1e-4 || std::abs(sy - 1.0) > 1e-4) {
-      img = [img imageByApplyingTransform:CGAffineTransformMakeScale(sx, sy)];
+      if (ext.size.width <= 0 || ext.size.height <= 0) return false;
+      double sx = (double)dstW / ext.size.width;
+      double sy = (double)dstH / ext.size.height;
+      if (std::abs(sx - 1.0) > 1e-4 || std::abs(sy - 1.0) > 1e-4) {
+        img = [img imageByApplyingTransform:CGAffineTransformMakeScale(sx, sy)];
+      }
     }
 
     CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -180,7 +189,10 @@ static bool append_pcm(AVAssetWriterInput *input, CMFormatDescriptionRef fmt, co
   CMBlockBufferRef block = nullptr;
   if (CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, nullptr, bytes, kCFAllocatorDefault, nullptr, 0, bytes,
                                          kCMBlockBufferAssureMemoryNowFlag, &block) != noErr || !block) return false;
-  CMBlockBufferReplaceDataBytes(pcm.data(), block, 0, bytes);
+  if (CMBlockBufferReplaceDataBytes(pcm.data(), block, 0, bytes) != noErr) {
+    CFRelease(block);
+    return false;
+  }
   CMSampleBufferRef sb = nullptr;
   OSStatus st = CMAudioSampleBufferCreateReadyWithPacketDescriptions(kCFAllocatorDefault, block, fmt, (CMItemCount)(pcm.size() / 2),
                                                                      CMTimeMake(at, 48000), nullptr, &sb);
@@ -194,7 +206,12 @@ static bool append_pcm(AVAssetWriterInput *input, CMFormatDescriptionRef fmt, co
 static int run_video_export(const ExportJob &job) {
   @autoreleasepool {
     unlink(job.output.c_str());
-    NSURL *outURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:job.output.c_str()]];
+    NSString *outNS = [NSString stringWithUTF8String:job.output.c_str()];
+    if (!outNS) {
+      g_export_fail.store(-2001);
+      return -1;
+    }
+    NSURL *outURL = [NSURL fileURLWithPath:outNS];
     NSError *err = nil;
     AVAssetWriter *writer = [[AVAssetWriter alloc] initWithURL:outURL fileType:AVFileTypeMPEG4 error:&err];
     if (!writer || err) {
@@ -251,7 +268,9 @@ static int run_video_export(const ExportJob &job) {
 
     bool anyAudioSource = false;
     for (const auto &seg : job.segs) {
-      AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:[NSString stringWithUTF8String:seg.path.c_str()]] options:nil];
+      NSString *nsPath = [NSString stringWithUTF8String:seg.path.c_str()];
+      if (!nsPath) continue;
+      AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:nsPath] options:nil];
       if ([a tracksWithMediaType:AVMediaTypeAudio].count > 0) {
         anyAudioSource = true;
         break;
@@ -288,8 +307,8 @@ static int run_video_export(const ExportJob &job) {
     const ExportJob *jobPtr = &job;
 
     dispatch_group_t group = dispatch_group_create();
+    auto failed = std::make_shared<std::atomic<bool>>(false);
 
-    // Video pull queue (independent AVAssetReader per segment so video & audio never block each other)
     dispatch_group_enter(group);
     dispatch_queue_t vQueue = dispatch_queue_create("dev.pengx17.screenreplay.export.video", DISPATCH_QUEUE_SERIAL);
     __block size_t vSegIdx = 0;
@@ -315,7 +334,7 @@ static int run_video_export(const ExportJob &job) {
       if (vFinished) return;
       while (vInput.isReadyForMoreMediaData) {
         @autoreleasepool {
-          if (g_export_cancel.load() || writer.status != AVAssetWriterStatusWriting) {
+          if (g_export_cancel.load() || failed->load() || writer.status != AVAssetWriterStatusWriting) {
             finishVideo();
             return;
           }
@@ -323,6 +342,10 @@ static int run_video_export(const ExportJob &job) {
             while (vSegIdx < jobPtr->segs.size() && !vOut) {
               const auto &seg = jobPtr->segs[vSegIdx];
               NSString *nsPath = [NSString stringWithUTF8String:seg.path.c_str()];
+              if (!nsPath) {
+                vSegIdx++;
+                continue;
+              }
               AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:nsPath]
                                                       options:@{AVURLAssetPreferPreciseDurationAndTimingKey : @YES}];
               NSArray<AVAssetTrack *> *vTracks = [asset tracksWithMediaType:AVMediaTypeVideo];
@@ -385,11 +408,17 @@ static int run_video_export(const ExportJob &job) {
             if (imgBuf && adaptor.pixelBufferPool &&
                 CVPixelBufferPoolCreatePixelBuffer(nullptr, adaptor.pixelBufferPool, &dstBuf) == kCVReturnSuccess && dstBuf) {
               CropStep cs = crop_at(jobPtr->crops, clip_ms);
-              if (render_cropped_pixelbuffer(ciCtx, imgBuf, jobPtr->scale, cs, dstBuf, jobPtr->width, jobPtr->height)) {
+              if (render_cropped_pixelbuffer(ciCtx, imgBuf, !jobPtr->crops.empty(), cs, dstBuf, jobPtr->width, jobPtr->height)) {
                 int64_t ticks = (int64_t)std::llround(out_ms * 60.0);
                 if (ticks <= last_pts_ticks) ticks = last_pts_ticks + 1;
                 last_pts_ticks = ticks;
-                [adaptor appendPixelBuffer:dstBuf withPresentationTime:CMTimeMake(ticks, 60000)];
+                if (![adaptor appendPixelBuffer:dstBuf withPresentationTime:CMTimeMake(ticks, 60000)]) {
+                  failed->store(true);
+                  CVPixelBufferRelease(dstBuf);
+                  CFRelease(sb);
+                  finishVideo();
+                  return;
+                }
                 next_due_ms = out_ms + step_ms;
                 g_export_prog.store(std::min(0.99, clip_ms / jobPtr->total_ms));
               }
@@ -419,11 +448,6 @@ static int run_video_export(const ExportJob &job) {
         if (aFinished) return;
         aFinished = true;
         if (stretch) {
-          std::vector<int16_t> tail;
-          stretch->feed(nullptr, 0, true, tail);
-          const int64_t most = (int64_t)(jobPtr->total_ms / jobPtr->speed * 48.0) - audio_out;
-          if ((int64_t)tail.size() / 2 > most) tail.resize((size_t)std::max<int64_t>(0, most) * 2);
-          if (aInput.isReadyForMoreMediaData) append_pcm(aInput, pcmFormat, tail, audio_out);
           delete stretch;
           stretch = nullptr;
         }
@@ -444,7 +468,7 @@ static int run_video_export(const ExportJob &job) {
         if (aFinished) return;
         while (aInput.isReadyForMoreMediaData) {
           @autoreleasepool {
-            if (g_export_cancel.load() || writer.status != AVAssetWriterStatusWriting) {
+            if (g_export_cancel.load() || failed->load() || writer.status != AVAssetWriterStatusWriting) {
               finishAudio();
               return;
             }
@@ -452,6 +476,10 @@ static int run_video_export(const ExportJob &job) {
               while (aSegIdx < jobPtr->segs.size() && !aOut) {
                 const auto &seg = jobPtr->segs[aSegIdx];
                 NSString *nsPath = [NSString stringWithUTF8String:seg.path.c_str()];
+                if (!nsPath) {
+                  aSegIdx++;
+                  continue;
+                }
                 AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:nsPath]
                                                         options:@{AVURLAssetPreferPreciseDurationAndTimingKey : @YES}];
                 NSArray<AVAssetTrack *> *aTracks = [asset tracksWithMediaType:AVMediaTypeAudio];
@@ -493,6 +521,17 @@ static int run_video_export(const ExportJob &job) {
                 aOut = out;
               }
               if (!aOut) {
+                if (stretch) {
+                  std::vector<int16_t> tail;
+                  stretch->feed(nullptr, 0, true, tail);
+                  const int64_t most = (int64_t)(jobPtr->total_ms / jobPtr->speed * 48.0) - audio_out;
+                  if ((int64_t)tail.size() / 2 > most) tail.resize((size_t)std::max<int64_t>(0, most) * 2);
+                  if (!tail.empty() && !append_pcm(aInput, pcmFormat, tail, audio_out)) {
+                    failed->store(true);
+                  }
+                  delete stretch;
+                  stretch = nullptr;
+                }
                 finishAudio();
                 return;
               }
@@ -517,16 +556,23 @@ static int run_video_export(const ExportJob &job) {
                 if (pcmFormat) CFRetain(pcmFormat);
               }
               CMItemCount frames = CMSampleBufferGetNumSamples(asb);
-              std::vector<int16_t> pcm((size_t)frames * 2);
               CMBlockBufferRef data = CMSampleBufferGetDataBuffer(asb);
-              if (data && frames > 0 && CMBlockBufferCopyDataBytes(data, 0, pcm.size() * sizeof(int16_t), pcm.data()) == noErr) {
-                std::vector<int16_t> out;
-                if (clip_ms > fed_to_ms + 1.0) stretch->feed(nullptr, (long)((clip_ms - fed_to_ms) * 48.0), false, out);
-                const int64_t skip = clip_ms < fed_to_ms ? std::min<int64_t>(frames, (int64_t)((fed_to_ms - clip_ms) * 48.0)) : 0;
-                stretch->feed(pcm.data() + skip * 2, (long)(frames - skip), false, out);
-                fed_to_ms = std::max(fed_to_ms, clip_ms + frames / 48.0);
-                append_pcm(aInput, pcmFormat, out, audio_out);
-                audio_out += (int64_t)(out.size() / 2);
+              if (data && frames > 0) {
+                std::vector<int16_t> pcm((size_t)frames * 2);
+                if (CMBlockBufferCopyDataBytes(data, 0, pcm.size() * sizeof(int16_t), pcm.data()) == noErr) {
+                  std::vector<int16_t> out;
+                  if (clip_ms > fed_to_ms + 1.0) stretch->feed(nullptr, (long)((clip_ms - fed_to_ms) * 48.0), false, out);
+                  const int64_t skip = clip_ms < fed_to_ms ? std::min<int64_t>(frames, (int64_t)((fed_to_ms - clip_ms) * 48.0)) : 0;
+                  stretch->feed(pcm.data() + skip * 2, (long)(frames - skip), false, out);
+                  fed_to_ms = std::max(fed_to_ms, clip_ms + frames / 48.0);
+                  if (!append_pcm(aInput, pcmFormat, out, audio_out)) {
+                    failed->store(true);
+                    CFRelease(asb);
+                    finishAudio();
+                    return;
+                  }
+                  audio_out += (int64_t)(out.size() / 2);
+                }
               }
               CFRelease(asb);
               continue;
@@ -542,7 +588,13 @@ static int run_video_export(const ExportJob &job) {
             timing.decodeTimeStamp = kCMTimeInvalid;
             CMSampleBufferRef retimed = nullptr;
             if (CMSampleBufferCreateCopyWithNewTiming(kCFAllocatorDefault, asb, 1, &timing, &retimed) == noErr && retimed) {
-              [aInput appendSampleBuffer:retimed];
+              if (![aInput appendSampleBuffer:retimed]) {
+                failed->store(true);
+                CFRelease(retimed);
+                CFRelease(asb);
+                finishAudio();
+                return;
+              }
               CFRelease(retimed);
             }
             CFRelease(asb);
@@ -551,12 +603,25 @@ static int run_video_export(const ExportJob &job) {
       }];
     }
 
-    dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+    bool cancelled_writer = false;
+    while (dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_MSEC)) != 0) {
+      if (!cancelled_writer && (g_export_cancel.load() || failed->load())) {
+        cancelled_writer = true;
+        [writer cancelWriting];
+      }
+    }
 
     if (g_export_cancel.load()) {
-      [writer cancelWriting];
+      if (!cancelled_writer) [writer cancelWriting];
       unlink(job.output.c_str());
       return -2;
+    }
+
+    if (failed->load()) {
+      if (!cancelled_writer) [writer cancelWriting];
+      g_export_fail.store(writer.error ? (int32_t)writer.error.code : -2003);
+      unlink(job.output.c_str());
+      return -1;
     }
 
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
@@ -589,7 +654,9 @@ static bool encode_gif_common(const ExportJob &job, bool to_file, std::atomic<bo
     CGImageDestinationRef dest = nullptr;
     if (to_file) {
       unlink(job.output.c_str());
-      NSURL *outURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:job.output.c_str()]];
+      NSString *outNS = [NSString stringWithUTF8String:job.output.c_str()];
+      if (!outNS) return false;
+      NSURL *outURL = [NSURL fileURLWithPath:outNS];
       dest = CGImageDestinationCreateWithURL((__bridge CFURLRef)outURL, UTTypeGIF.identifier ? (__bridge CFStringRef)UTTypeGIF.identifier : CFSTR("com.compuserve.gif"),
                                              (size_t)expected_frames, nullptr);
     } else {
@@ -639,6 +706,7 @@ static bool encode_gif_common(const ExportJob &job, bool to_file, std::atomic<bo
       if (stop_flag.load() || added >= target_count) break;
       @autoreleasepool {
         NSString *nsPath = [NSString stringWithUTF8String:seg.path.c_str()];
+        if (!nsPath) continue;
         AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:nsPath]
                                                 options:@{AVURLAssetPreferPreciseDurationAndTimingKey : @YES}];
         NSArray<AVAssetTrack *> *vTracks = [asset tracksWithMediaType:AVMediaTypeVideo];
@@ -657,6 +725,7 @@ static bool encode_gif_common(const ExportJob &job, bool to_file, std::atomic<bo
         AVAssetReaderTrackOutput *vOut = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:vTracks.firstObject
                                                                                     outputSettings:vOutAttrs];
         vOut.alwaysCopiesSampleData = NO;
+        if (![reader canAddOutput:vOut]) continue;
         [reader addOutput:vOut];
         if (![reader startReading]) continue;
 
@@ -672,7 +741,7 @@ static bool encode_gif_common(const ExportJob &job, bool to_file, std::atomic<bo
             if ((frame_idx % stride_frames) == 0 && added < target_count) {
               CVImageBufferRef imgBuf = CMSampleBufferGetImageBuffer(sb);
               CropStep cs = crop_at(job.crops, clip_ms);
-              if (imgBuf && render_cropped_pixelbuffer(ciCtx, imgBuf, job.scale, cs, dstBuf, job.width, job.height)) {
+              if (imgBuf && render_cropped_pixelbuffer(ciCtx, imgBuf, !job.crops.empty(), cs, dstBuf, job.width, job.height)) {
                 CGImageRef cgImg = nullptr;
                 if (VTCreateCGImageFromCVPixelBuffer(dstBuf, nullptr, &cgImg) == noErr && cgImg) {
                   CGImageDestinationAddImage(dest, cgImg, (__bridge CFDictionaryRef)frameProps);
@@ -720,22 +789,31 @@ static bool encode_gif_common(const ExportJob &job, bool to_file, std::atomic<bo
   }
 }
 
-static std::mutex g_est_mu;
-static std::condition_variable g_est_cv;
-static ExportJob g_est_job;
-static bool g_est_has_job = false;
-static bool g_est_started = false;
+struct EstState {
+  std::mutex mu;
+  std::condition_variable cv;
+  ExportJob job;
+  bool has_job = false;
+  bool started = false;
+};
+
+static EstState &est_state() {
+  static EstState *s = new EstState();
+  return *s;
+}
+
 static std::atomic<bool> g_est_stop{false};
 static std::atomic<double> g_estimated{-2.0};
 
 static void gif_estimator_loop() {
+  EstState &st = est_state();
   for (;;) {
     ExportJob job;
     {
-      std::unique_lock<std::mutex> lock(g_est_mu);
-      g_est_cv.wait(lock, [] { return g_est_has_job; });
-      job = std::move(g_est_job);
-      g_est_has_job = false;
+      std::unique_lock<std::mutex> lock(st.mu);
+      st.cv.wait(lock, [&] { return st.has_job; });
+      job = std::move(st.job);
+      st.has_job = false;
       g_est_stop.store(false);
     }
     size_t bytes = 0;
@@ -799,27 +877,28 @@ extern "C" void rp_gif_estimate_start(const uint8_t *plan, int64_t plan_len, int
                                       const uint8_t *crops, int64_t crops_len, double scale, double speed) {
   ExportJob job;
   bool valid = parse_export_job(rp_str(plan, plan_len), rp_str(crops, crops_len), width, height, fps, 0, kGif, scale, speed, "", job);
-  std::lock_guard<std::mutex> lock(g_est_mu);
+  EstState &st = est_state();
+  std::lock_guard<std::mutex> lock(st.mu);
   g_est_stop.store(true);
   if (!valid) {
-    g_est_has_job = false;
+    st.has_job = false;
     g_estimated.store(-2.0);
     return;
   }
   g_estimated.store(-1.0);
-  g_est_job = std::move(job);
-  g_est_has_job = true;
-  if (!g_est_started) {
+  st.job = std::move(job);
+  st.has_job = true;
+  if (!st.started) {
     try {
       std::thread(gif_estimator_loop).detach();
-      g_est_started = true;
+      st.started = true;
     } catch (...) {
-      g_est_has_job = false;
+      st.has_job = false;
       g_estimated.store(-2.0);
       return;
     }
   }
-  g_est_cv.notify_one();
+  st.cv.notify_one();
 }
 
 extern "C" double rp_gif_estimate(void) { return g_estimated.load(); }

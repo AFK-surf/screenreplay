@@ -126,6 +126,7 @@ struct GpuThumb {
       rp_release(dev);
       state = 0;
     }
+    ~GpuThumb() { drop(); }
 };
 
 static thread_local GpuThumb rp_gpu_thumb;
@@ -1083,9 +1084,9 @@ extern "C" int32_t rp_concat_state(void) { return rp_concat_phase.load(); }
 extern "C" double rp_concat_progress(void) { return rp_join_permille.load() / 1000.0; }
 
 extern "C" int32_t rp_concat_take(void) {
-  int32_t code = rp_concat_code.load();
-  rp_concat_phase = 0;
-  return code;
+  int expected = 2;
+  if (!rp_concat_phase.compare_exchange_strong(expected, 0)) return 0;
+  return rp_concat_code.load();
 }
 
 extern "C" void rp_concat_cancel(void) { rp_join_stop = true; }
@@ -1179,15 +1180,24 @@ static double rp_gif_duration(const std::wstring &file) {
   skip_n(13);
   if (h[10] & 0x80) skip_n(3 * ((size_t)2 << (h[10] & 7)));
   uint8_t b0, b1;
+  bool has_gce = false;
+  int frames = 0;
   while (peek(0, b0)) {
     if (b0 == 0x3B) break;
     if (b0 == 0x21 && peek(1, b1)) {
       if (b1 == 0xF9) {
         uint8_t lo, hi;
-        if (peek(4, lo) && peek(5, hi)) cs += lo | (hi << 8);
+        if (peek(4, lo) && peek(5, hi)) {
+          int d = lo | (hi << 8);
+          cs += d < 2 ? 10 : d;
+          has_gce = true;
+        }
       }
       if (!skip_n(2) || !skip_blocks()) break;
     } else if (b0 == 0x2C) {
+      if (!has_gce) cs += 10;
+      has_gce = false;
+      frames++;
       uint8_t flags;
       if (!peek(9, flags) || !skip_n(10)) break;
       if ((flags & 0x80) && !skip_n(3 * ((size_t)2 << (flags & 7)))) break;
@@ -1197,7 +1207,7 @@ static double rp_gif_duration(const std::wstring &file) {
     }
   }
   CloseHandle(f);
-  return cs * 10.0;
+  return frames > 0 && cs > 0 ? cs * 10.0 : -1.0;
 }
 
 static double rp_mp4_header_duration(const std::wstring &file) {
@@ -1627,7 +1637,10 @@ struct RpClip {
   std::vector<uint8_t> bgra;
   int w = 0, h = 0;
 };
-static RpClip rp_clip;
+static RpClip &rp_clip_state() {
+  static RpClip *c = new RpClip();
+  return *c;
+}
 
 struct RpPut {
   std::vector<uint8_t> dib, bgra;
@@ -1640,6 +1653,7 @@ static HGLOBAL rp_png_global(const RpClip &c) {
 }
 
 static LRESULT CALLBACK rp_clip_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  RpClip &clip = rp_clip_state();
   switch (msg) {
     case WM_APP + 1: {
       RpPut *put = (RpPut *)lp;
@@ -1649,37 +1663,37 @@ static LRESULT CALLBACK rp_clip_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
       LRESULT ok = 0;
       if (open) {
         EmptyClipboard();
-        rp_clip.bgra.swap(put->bgra);
-        rp_clip.w = put->w;
-        rp_clip.h = put->h;
+        clip.bgra.swap(put->bgra);
+        clip.w = put->w;
+        clip.h = put->h;
         if (dib_mem && SetClipboardData(CF_DIB, dib_mem)) {
           dib_mem = nullptr;
           ok = 1;
         }
-        if (rp_clip.png) SetClipboardData(rp_clip.png, nullptr);
+        if (clip.png) SetClipboardData(clip.png, nullptr);
         CloseClipboard();
       }
       if (dib_mem) GlobalFree(dib_mem);
       return ok;
     }
     case WM_RENDERFORMAT:
-      if ((UINT)wp == rp_clip.png && !rp_clip.bgra.empty()) {
-        HGLOBAL g = rp_png_global(rp_clip);
-        if (g && !SetClipboardData(rp_clip.png, g)) GlobalFree(g);
+      if ((UINT)wp == clip.png && !clip.bgra.empty()) {
+        HGLOBAL g = rp_png_global(clip);
+        if (g && !SetClipboardData(clip.png, g)) GlobalFree(g);
       }
       return 0;
     case WM_RENDERALLFORMATS:
       if (OpenClipboard(hwnd)) {
-        if (GetClipboardOwner() == hwnd && !rp_clip.bgra.empty()) {
-          HGLOBAL g = rp_png_global(rp_clip);
-          if (g && !SetClipboardData(rp_clip.png, g)) GlobalFree(g);
+        if (GetClipboardOwner() == hwnd && !clip.bgra.empty()) {
+          HGLOBAL g = rp_png_global(clip);
+          if (g && !SetClipboardData(clip.png, g)) GlobalFree(g);
         }
         CloseClipboard();
       }
       return 0;
     case WM_DESTROYCLIPBOARD:
-      rp_clip.bgra.clear();
-      rp_clip.bgra.shrink_to_fit();
+      clip.bgra.clear();
+      clip.bgra.shrink_to_fit();
       return 0;
   }
   return DefWindowProcW(hwnd, msg, wp, lp);
@@ -1690,15 +1704,15 @@ static HWND rp_clip_window() {
   static HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
   std::call_once(once, []() {
     std::thread([]() {
-      // STA COM required on this thread so WIC can encode PNG inside WM_RENDERFORMAT.
       HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
       WNDCLASSW wc = {};
       wc.lpfnWndProc = rp_clip_proc;
       wc.hInstance = GetModuleHandleW(nullptr);
       wc.lpszClassName = L"ScreenReplayFrameClip";
       RegisterClassW(&wc);
-      rp_clip.png = RegisterClipboardFormatW(L"PNG");
-      rp_clip.hwnd = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+      RpClip &clip = rp_clip_state();
+      clip.png = RegisterClipboardFormatW(L"PNG");
+      clip.hwnd = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
       SetEvent(ready);
       MSG m;
       while (GetMessageW(&m, nullptr, 0, 0) > 0) DispatchMessageW(&m);
@@ -1706,7 +1720,7 @@ static HWND rp_clip_window() {
     }).detach();
   });
   WaitForSingleObject(ready, 2000);
-  return rp_clip.hwnd;
+  return rp_clip_state().hwnd;
 }
 
 static bool rp_put_picture(std::vector<uint8_t> &bgra, int w, int h) {
@@ -1758,7 +1772,7 @@ static void rp_frame_put(std::vector<uint8_t> &bgra, int w, int h, double read);
 
 static void rp_frame_grabbed(void *, const unsigned char *rows, int w, int h, int pitch, double) {
   double read = rp_ms();
-  if (!rows || w <= 0 || h <= 0) {
+  if (!rows || w <= 0 || h <= 0 || pitch < w * 4) {
     rp_frame_copying = 3;
     return;
   }
@@ -1776,7 +1790,9 @@ static void rp_frame_grabbed(void *, const unsigned char *rows, int w, int h, in
 }
 
 static void rp_frame_put(std::vector<uint8_t> &bgra, int w, int h, double read) {
+  HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
   bool ok = rp_put_picture(bgra, w, h);
+  if (SUCCEEDED(co)) CoUninitialize();
   const char *trace = getenv("REPLAY_TRACE");
   if (trace && strcmp(trace, "1") == 0) {
     printf("REPLAY_COPY_SHOWN read %.1f ms, put %.1f ms %dx%d ok=%d\n", read - rp_grab_began, rp_ms() - read, w, h, (int)ok);
@@ -1821,12 +1837,16 @@ extern "C" int32_t rp_frame_copy(const uint8_t *path, int64_t path_len, double m
 }
 
 extern "C" void rp_frame_release(void) {
-  int idle = 0;
-  if (!rp_frame_copying.compare_exchange_strong(idle, 1)) return;
-  rp_release(rp_copy_mgr);
-  rp_release(rp_copy_ctx);
-  rp_release(rp_copy_dev);
-  rp_frame_copying = 0;
+  int s = rp_frame_copying.load();
+  while (s != 1) {
+    if (rp_frame_copying.compare_exchange_weak(s, 1)) {
+      rp_release(rp_copy_mgr);
+      rp_release(rp_copy_ctx);
+      rp_release(rp_copy_dev);
+      rp_frame_copying = 0;
+      return;
+    }
+  }
 }
 
 extern "C" int32_t rp_frame_copy_state(void) {

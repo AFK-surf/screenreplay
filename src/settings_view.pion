@@ -511,7 +511,7 @@ fn buffer_place(p : view::View) -> Unit {
         } else {
           ""
         }
-        if head != "" && left != "" { head + "；" + left } else { head + left }
+        if head != "" && left != "" { head + (if is_english() { "; " } else { "；" }) + left } else { head + left }
       }, 12.0, ui_subtle)
       |> ignore
     }, at_once=true)
@@ -559,7 +559,7 @@ fn behind_note(p : view::View) -> Unit {
               let i = info()
               let all = i.frames_encoded + i.frames_skipped
               tf("最近 10 秒有 {0}% 的画面没来得及录，实际约 {1} 帧/秒。可以在「画质」里调低分辨率或帧率", [
-                (i.frames_skipped * 100 / all).to_string(),
+                (i.frames_skipped * 100 / imax(1, all)).to_string(),
                 ((i.frames_encoded + 5) / 10).to_string(),
               ])
             }),
