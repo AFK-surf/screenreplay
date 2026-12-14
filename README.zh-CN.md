@@ -55,7 +55,7 @@ Windows 11 后台循环录屏与即时回放工具。灵感来自 Steam 自带�
 
 ## Windows 构建
 
-需要 Windows 11、Visual Studio 2022（勾选**使用 C++ 的桌面开发**）、.NET 10 SDK、Clang/LLVM（`clang`）以及 `pionc`（通过环境变量 `PIONC` 或 `PATH` 提供），并在同级目录检出 `pion.toml` 对应的 `invar` 与 `pion-packages`。
+需要 Windows 11、Visual Studio 2022（勾选**使用 C++ 的桌面开发**）、.NET 10 SDK、Clang/LLVM（`clang`）以及 `pionc`（通过环境变量 `PIONC` 或 `PATH` 提供；它按 `pion.toml` 与 `pion.lock` 钉住的版本拉取 Invar，构建时把 WebView2 SDK 放到 pionc git 缓存里 Invar `host` 包旁边）。
 
 ```powershell
 powershell -File scripts/build.ps1                     # 构建 out\ScreenReplay.exe + out\ScreenReplayViewer.exe

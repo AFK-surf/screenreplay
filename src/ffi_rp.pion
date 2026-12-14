@@ -1,4 +1,6 @@
+import "fs"
 import "hostapi"
+import "os"
 import "signals"
 import "ui"
 
@@ -296,6 +298,182 @@ fn rp_reveal(path : Bytes) -> Unit {
   hostapi::reveal_file(s) |> ignore
 }
 
+// The folder this program's executable is in ("" before `rp_world_init`, or where the system does not say).
+fn rp_exe_dir() -> String {
+  match rp_world_slot.w {
+    None => ""
+    Some(w) => {
+      match os::current_exe(w) {
+        Ok(exe) => {
+          let mut cut = exe.length()
+          while cut > 0 && exe.code_unit_at(cut - 1) != 47 && exe.code_unit_at(cut - 1) != 92 {
+            cut -= 1
+          }
+          if cut > 0 { exe.slice(0, cut - 1) } else { exe }
+        }
+        Err(_) => ""
+      }
+    }
+  }
+}
+
+// The local time zone's offset from UTC in minutes now (east positive), 0 where the system does not say.
+fn rp_local_offset_now() -> Int {
+  match rp_world_slot.w {
+    None => 0
+    Some(w) => {
+      match os::utc_offset(w, (clock_now_ms(w) / 1000L)) {
+        Ok(secs) => secs / 60
+        Err(_) => 0
+      }
+    }
+  }
+}
+
+// Whether code unit `c` separates a path's names (`/` or `\`).
+fn rp_is_sep(c : Int) -> Bool {
+  c == 47 || c == 92
+}
+
+// How long `p`'s root is: `/` 1, a drive's `C:\` 3 (`C:` 2), a share's `\\server\share\` all of it (without its last
+// separator where it has none), 0 for a path with no root (relative).
+fn rp_path_root_len(p : String) -> Int {
+  let n = p.length()
+  if n >= 2 && rp_is_sep(p.code_unit_at(0)) && rp_is_sep(p.code_unit_at(1)) {
+    // a share: root through the separator after its share's name
+    let mut i = 2
+    let mut seps = 0
+    while i < n {
+      if rp_is_sep(p.code_unit_at(i)) {
+        seps += 1
+        if seps == 2 {
+          return i + 1
+        }
+      }
+      i += 1
+    }
+    return n
+  }
+  if n >= 2 && p.code_unit_at(1) == 58 {
+    let c = p.code_unit_at(0)
+    if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) {
+      return if n >= 3 && rp_is_sep(p.code_unit_at(2)) { 3 } else { 2 }
+    }
+  }
+  if n >= 1 && rp_is_sep(p.code_unit_at(0)) { 1 } else { 0 }
+}
+
+// The folder `p` is in, its root kept whole (`C:\a` is in `C:\`, `\\srv\share\a` in `\\srv\share\`, `/a` in `/`); ""
+// for a root, a path with no folder above it, and "".
+fn rp_path_up(p : String) -> String {
+  let root = rp_path_root_len(p)
+  let mut end = p.length()
+  while end > root && rp_is_sep(p.code_unit_at(end - 1)) {
+    end -= 1
+  }
+  if end <= root {
+    return ""
+  }
+  let mut cut = end
+  while cut > root && !rp_is_sep(p.code_unit_at(cut - 1)) {
+    cut -= 1
+  }
+  if cut <= root {
+    return if root > 0 { p.slice(0, root) } else { "" }
+  }
+  let mut keep = cut - 1
+  while keep > root && rp_is_sep(p.code_unit_at(keep - 1)) {
+    keep -= 1
+  }
+  p.slice(0, keep)
+}
+
+// Bytes free to this user on the disk `dir` is on: the nearest folder of `dir` that is there (`dir` itself, else the
+// folder it is in, and so on up to its root, never past it), -1 where none is.
+fn rp_disk_free(dir : Bytes) -> Double {
+  let mut p = rp_cstr_to_string(dir)
+  match rp_world_slot.w {
+    None => -1.0
+    Some(w) => {
+      while p != "" {
+        match fs::disk_free(w, p) {
+          Ok(ds) => return ds.available_bytes.to_double()
+          Err(_) => ()
+        }
+        p = rp_path_up(p)
+      }
+      -1.0
+    }
+  }
+}
+
+// Whether the person's first preferred language is Chinese (`zh`, any script or region).
+fn rp_system_chinese() -> Bool {
+  let lang = hostapi::system_locale()
+  lang == "zh" || lang.starts_with("zh-")
+}
+
+// Keeps this process's windows (its first, and the tray and note popups opened in it) out of what is captured of the
+// screen, or lets them be captured again. Each window is told once per change; one the host does not have yet is told
+// again on the next call (ask_system makes one a second).
+fn rp_hide_from_capture(on : Bool) -> Unit {
+  let wids = [0, inproc_tray_wid.v, inproc_note_wid.v]
+  let told = capture_told.v
+  // (the first window told before the host made it is only kept by the host, which answers true at once and puts it
+  // as it makes the window, where Windows may still refuse it: told again once that window is first seen, and every
+  // call after until the system takes it)
+  if !capture_first_seen.v && rp_window_shown() == 1 {
+    capture_first_seen.v = true
+    told[0] = (-1, false)
+  }
+  let mut i = 0
+  while i < wids.length() {
+    let wid = wids[i]
+    let (was_wid, was_on) = told[i]
+    if (i == 0 || wid > 0) && (was_wid != wid || was_on != on) {
+      if hostapi::window_set_exclude_from_capture(wid, on) {
+        told[i] = (wid, on)
+      }
+    }
+    i += 1
+  }
+}
+
+// A window closed: told again whatever it was told, should the host give its id to one opened after it.
+fn rp_capture_forget(wid : Int) -> Unit {
+  let told = capture_told.v
+  let mut i = 0
+  while i < told.length() {
+    let (was_wid, _) = told[i]
+    if was_wid == wid {
+      told[i] = (-1, false)
+    }
+    i += 1
+  }
+}
+
+// The file at `path` (absolute) put on the clipboard as a file, by reference; `done` told whether it is there (by the
+// host, as a frame begins). `REPLAY_TEST_COPY_FILE`: the path written to that file instead; `REPLAY_NO_CLIPBOARD`: not.
+fn rp_copy_file_then(path : String, done : (Bool) -> Unit) -> Unit {
+  if path == "" {
+    done(false)
+    return
+  }
+  let test_out = ui::env("REPLAY_TEST_COPY_FILE")
+  if test_out != "" {
+    done(rp_write(cstr(test_out), path.to_bytes()) == 1)
+    return
+  }
+  if rp_env_truthy("REPLAY_NO_CLIPBOARD") {
+    done(false)
+    return
+  }
+  // (the clipboard's generation as asked: the host checks the file on another thread, and anything copied meanwhile is
+  // kept, the answer false)
+  let h = hostapi::host()
+  h.clipboard_set_files_then([path], done, expected_gen=h.clipboard_gen())
+}
+
 // Direct native FFI bindings.
 extern "C" fn rp_install_kind() -> Int = "rp_install_kind"
 extern "C" fn c_rp_windows_version() -> Ptr = "rp_windows_version"
@@ -305,7 +483,6 @@ fn rp_gpu() -> Bytes { take_rp_bytes(c_rp_gpu()) }
 extern "C" fn rp_packaged() -> Int = "rp_packaged"
 extern "C" fn c_rp_read(path : Ptr, path_len : Int64, offset : Double, length : Int) -> Ptr = "rp_read"
 fn rp_read(path : Bytes, offset : Double, length : Int) -> Bytes { take_rp_bytes(c_rp_read(bytes_data_ptr(path), path.length().to_int64(), offset, length)) }
-extern "C" fn rp_local_offset_now() -> Int = "rp_local_offset"
 extern "C" fn rp_hide_cursor() -> Unit = "rp_hide_cursor"
 extern "C" fn rp_launch_recorder() -> Int = "rp_launch_recorder"
 extern "C" fn c_rp_gif_info(path : Ptr, path_len : Int64) -> Ptr = "rp_gif_info"
@@ -337,8 +514,6 @@ extern "C" fn c_rp_clip_thumb(path : Ptr, path_len : Int64, identity : Ptr, iden
 fn rp_clip_thumb(path : Bytes, identity : Bytes, ms : Double) -> Bytes { take_rp_bytes(c_rp_clip_thumb(bytes_data_ptr(path), path.length().to_int64(), bytes_data_ptr(identity), identity.length().to_int64(), ms)) }
 extern "C" fn c_rp_duration(path : Ptr, path_len : Int64) -> Double = "rp_duration"
 fn rp_duration(path : Bytes) -> Double { c_rp_duration(bytes_data_ptr(path), path.length().to_int64()) }
-extern "C" fn c_rp_exe_dir() -> Ptr = "rp_exe_dir"
-fn rp_exe_dir() -> Bytes { take_rp_bytes(c_rp_exe_dir()) }
 extern "C" fn rp_system_menu(x : Double, y : Double) -> Unit = "rp_system_menu"
 extern "C" fn rp_fullscreen(on : Int) -> Int = "rp_fullscreen"
 extern "C" fn c_rp_play_read(path : Ptr, path_len : Int64, offset : Double, length : Int) -> Ptr = "rp_play_read"
@@ -400,19 +575,12 @@ extern "C" fn rp_concat_state() -> Int = "rp_concat_state"
 extern "C" fn rp_concat_progress() -> Double = "rp_concat_progress"
 extern "C" fn rp_concat_take() -> Int = "rp_concat_take"
 extern "C" fn rp_concat_cancel() -> Unit = "rp_concat_cancel"
-extern "C" fn c_rp_copy_file(path : Ptr, path_len : Int64) -> Int = "rp_copy_file"
-fn rp_copy_file(path : Bytes) -> Int { c_rp_copy_file(bytes_data_ptr(path), path.length().to_int64()) }
 extern "C" fn c_rp_crop_thumb(path : Ptr, path_len : Int64, identity : Ptr, identity_len : Int64, ms : Double, x : Int, y : Int, w : Int, h : Int) -> Ptr = "rp_crop_thumb"
 fn rp_crop_thumb(path : Bytes, identity : Bytes, ms : Double, x : Int, y : Int, w : Int, h : Int) -> Bytes { take_rp_bytes(c_rp_crop_thumb(bytes_data_ptr(path), path.length().to_int64(), bytes_data_ptr(identity), identity.length().to_int64(), ms, x, y, w, h)) }
-extern "C" fn c_rp_disk_free(dir : Ptr, dir_len : Int64) -> Double = "rp_disk_free"
-fn rp_disk_free(dir : Bytes) -> Double { c_rp_disk_free(bytes_data_ptr(dir), dir.length().to_int64()) }
 extern "C" fn c_rp_pick_folder() -> Ptr = "rp_pick_folder"
 fn rp_pick_folder() -> Bytes { take_rp_bytes(c_rp_pick_folder()) }
-extern "C" fn rp_animations_off() -> Int = "rp_animations_off"
 extern "C" fn rp_system_light() -> Int = "rp_system_light"
-extern "C" fn rp_system_chinese() -> Int = "rp_system_chinese"
 extern "C" fn rp_window_dark(on : Int) -> Unit = "rp_window_dark"
-extern "C" fn rp_hide_from_capture(on : Int) -> Unit = "rp_hide_from_capture"
 extern "C" fn rp_tray_window(w : Double, h : Double) -> Int = "rp_tray_window"
 extern "C" fn rp_tray_hide() -> Unit = "rp_tray_hide"
 extern "C" fn rp_hotkey_listen(on : Int) -> Unit = "rp_hotkey_listen"

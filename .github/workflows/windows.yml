@@ -8,6 +8,7 @@ on:
       - 'src/**'
       - 'native/**'
       - 'pion.toml'
+      - 'pion.lock'
       - 'recorder/**'
       - 'recording/**'
       - 'assets/**'
@@ -22,6 +23,7 @@ on:
       - 'src/**'
       - 'native/**'
       - 'pion.toml'
+      - 'pion.lock'
       - 'recorder/**'
       - 'recording/**'
       - 'assets/**'
@@ -39,9 +41,7 @@ concurrency:
   group: windows-package-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  INVAR_SHA: 9319949cb878b36bc244d0f8ddd24e6cf6d9bb7d
-  PION_PACKAGES_SHA: 5f1d4bd279bb2135acd2601ddbe0350d62f8234a
-  PION_SHA: a20749c6b64ad76055f22342d538af343caa7961
+  PION_SHA: 12911f5699625c216a5aa056d3637f5c66624d46
 jobs:
   package:
     runs-on: windows-2022
@@ -63,29 +63,16 @@ jobs:
         shell: bash
         run: bash screenreplay/scripts/check-no-moonbit-bridge.sh
 
-      - name: Checkout dependencies (invar, pion-packages, pion)
+      # (Invar comes in as pion.toml's git dependencies, pinned in pion.lock, into the pion CAS's git cache)
+      - name: Checkout pion
         shell: bash
         run: |
           set -eu
-          clone_sha() {
-            local repo="$1" sha="$2" dir="$3"
-            mkdir -p "$dir"
-            git -C "$dir" init -q
-            git -C "$dir" remote add origin "https://github.com/$repo.git"
-            git -C "$dir" fetch --depth 1 -q origin "$sha"
-            git -C "$dir" checkout -q FETCH_HEAD
-          }
-          clone_sha AFK-surf/invar "$INVAR_SHA" invar &
-          PID1=$!
-          clone_sha AFK-surf/pion-packages "$PION_PACKAGES_SHA" pion-packages &
-          PID2=$!
-          clone_sha AFK-surf/pion "$PION_SHA" pion &
-          PID3=$!
-          FAIL=0
-          for pid in "$PID1" "$PID2" "$PID3"; do
-            wait "$pid" || FAIL=1
-          done
-          [ "$FAIL" -eq 0 ] || exit 1
+          mkdir -p pion
+          git -C pion init -q
+          git -C pion remote add origin https://github.com/AFK-surf/pion.git
+          git -C pion fetch --depth 1 -q origin "$PION_SHA"
+          git -C pion checkout -q FETCH_HEAD
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -100,21 +87,14 @@ jobs:
             pion/out/qbe.exe
           key: pion-win-x64-${{ env.PION_SHA }}
 
-      - name: Restore WebView2 SDK cache
-        id: wv2-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: invar/packages/host/native/webview2
-          key: webview2-1.0.4258.31
-
       - name: Restore pion CAS
         id: cas-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}\pion-cas
-          key: pion-cas-win-x64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**', 'screenreplay/assets/**') }}
+          key: pion-cas-win-x64-${{ env.PION_SHA }}-${{ hashFiles('screenreplay/pion.lock') }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**', 'screenreplay/assets/**') }}
           restore-keys: |
-            pion-cas-win-x64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-
+            pion-cas-win-x64-${{ env.PION_SHA }}-${{ hashFiles('screenreplay/pion.lock') }}-
             pion-cas-win-x64-${{ env.PION_SHA }}-
 
       - name: Restore NuGet packages
@@ -126,25 +106,14 @@ jobs:
           restore-keys: |
             nuget-win-x64-
 
-      - name: Bootstrap pionc and fetch WebView2 (if needed)
-        if: steps.pion-cache.outputs.cache-hit != 'true' || steps.wv2-cache.outputs.cache-hit != 'true'
+      - name: Bootstrap pionc (if needed)
+        if: steps.pion-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           set -eu
           WS="$PWD"
           TMP_DIR="$(mktemp -d)"
           trap 'rm -rf "$TMP_DIR"' EXIT
-
-          WV2_DIR="$WS/invar/packages/host/native/webview2/1.0.4258.31"
-          PID_WV2=""
-          if [ ! -f "$WV2_DIR/build/native/include/WebView2.h" ]; then
-            (
-              mkdir -p "$WV2_DIR"
-              curl -fsSL "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.4258.31" -o "$TMP_DIR/wv2.zip"
-              unzip -oq "$TMP_DIR/wv2.zip" -d "$WV2_DIR"
-            ) &
-            PID_WV2=$!
-          fi
 
           PID_PION=""
           if [ ! -f "$WS/pion/out/pionc_release.exe" ] || [ ! -f "$WS/pion/out/qbe.exe" ]; then
@@ -154,31 +123,19 @@ jobs:
               command -v gcc ar gzip
               cd "$WS/pion"
               OUT_DIR="$PWD/out"
-              mkdir -p "$OUT_DIR" "$TMP_DIR/qbe/amd64" "$TMP_DIR/qbe/arm64" "$TMP_DIR/qbe/rv64"
-              printf '#define Deftgt T_amd64_win\n' > "$TMP_DIR/qbe/config.h"
-              QBE_SRCS="main util parse abi cfg mem ssa alias load copy fold gvn gcm simpl ifopt live spill rega emit amd64/targ amd64/sysv amd64/isel amd64/emit amd64/winabi amd64/elf arm64/targ arm64/abi arm64/isel arm64/emit arm64/macho rv64/targ rv64/abi rv64/isel rv64/emit"
-              QBE_OBJS=""
-              for s in $QBE_SRCS; do
-                QBE_OBJS="$QBE_OBJS $TMP_DIR/qbe/$s.o"
-              done
-              printf '%s\n' $QBE_SRCS | xargs -P4 -I{} \
-                sh -c 'gcc -std=c99 -O1 -I"$1" -Ivendor/qbe -c "vendor/qbe/$2.c" -o "$1/$2.o" || exit 255' _ "$TMP_DIR/qbe" {}
-              gcc -std=c11 -O2 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-ident \
-                -Wall -Wextra -Werror -c runtime/pion_rt.c -o "$TMP_DIR/pion_rt.o" &
+              mkdir -p "$OUT_DIR"
+              # (pion's own builders, as its test-windows.sh runs them: they know QBE's sources and the runtime's flags)
+              CC=gcc sh scripts/build-qbe.sh "$OUT_DIR/qbe.exe" &
+              PID_QBE=$!
+              CC=gcc sh scripts/build-runtime.sh --out-dir "$TMP_DIR" --cli &
               PID_RT=$!
-              gcc -std=c11 -O2 -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-ident \
-                -Wall -Wextra -Werror -c runtime/pion_cli.c -o "$TMP_DIR/pion_cli.o" &
-              PID_CLI=$!
               gzip -dc bootstrap/pionc-seed.ssa.gz > "$TMP_DIR/seed.ssa" &
               PID_GZ=$!
-              gcc -O1 $QBE_OBJS -o "$OUT_DIR/qbe.exe" &
-              PID_QBE=$!
               FAIL=0
-              for pid in "$PID_RT" "$PID_CLI" "$PID_GZ" "$PID_QBE"; do
+              for pid in "$PID_QBE" "$PID_RT" "$PID_GZ"; do
                 wait "$pid" || FAIL=1
               done
               [ "$FAIL" -eq 0 ] || exit 1
-              ar rcs "$TMP_DIR/libpionrt_cli.a" "$TMP_DIR/pion_rt.o" "$TMP_DIR/pion_cli.o"
               "$OUT_DIR/qbe.exe" -t amd64_win -o "$TMP_DIR/pionc0.s" "$TMP_DIR/seed.ssa"
               gcc -Wa,-mbig-obj -c "$TMP_DIR/pionc0.s" -o "$TMP_DIR/pionc0.o"
               gcc "$TMP_DIR/pionc0.o" "$TMP_DIR/libpionrt_cli.a" -lm -lws2_32 -Wl,--stack,16777216 -o "$TMP_DIR/pionc0.exe"
@@ -198,9 +155,6 @@ jobs:
           if [ -n "$PID_PION" ]; then
             wait "$PID_PION" || STEP_FAIL=1
           fi
-          if [ -n "$PID_WV2" ]; then
-            wait "$PID_WV2" || STEP_FAIL=1
-          fi
           [ "$STEP_FAIL" -eq 0 ] || exit 1
 
       - name: Save pion toolchain cache
@@ -211,13 +165,6 @@ jobs:
             pion/out/pionc_release.exe
             pion/out/qbe.exe
           key: pion-win-x64-${{ env.PION_SHA }}
-
-      - name: Save WebView2 SDK cache
-        if: steps.wv2-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: invar/packages/host/native/webview2
-          key: webview2-1.0.4258.31
 
       - name: Install Inno Setup
         shell: pwsh
@@ -242,14 +189,14 @@ jobs:
           path: ~/.nuget/packages
           key: nuget-win-x64-${{ hashFiles('screenreplay/recorder/ReplayRecorder.csproj') }}
 
-      # (heavy caches are saved from main pushes only: pull requests reuse main's warm caches instead of writing their
-      # own copies that evict main's)
+      # (heavy caches are saved from main pushes only, and only from a build that succeeded: pull requests reuse main's
+      # warm caches instead of writing their own copies that evict main's, and a failed build's half-made cache none)
       - name: Save pion CAS
-        if: always() && github.ref == 'refs/heads/main' && steps.cas-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.cas-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}\pion-cas
-          key: pion-cas-win-x64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**', 'screenreplay/assets/**') }}
+          key: pion-cas-win-x64-${{ env.PION_SHA }}-${{ hashFiles('screenreplay/pion.lock') }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**', 'screenreplay/assets/**') }}
 
       - name: Run viewer regression tests
         shell: pwsh

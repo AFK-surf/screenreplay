@@ -310,7 +310,7 @@ fn settings_page_body(p : view::View, i : Int) -> Unit {
           switch(c, fn() { t("不录 ScreenReplay 自己") }, fn() { hidden_from_capture.get() }, fn(v) {
             hidden_from_capture.set(v)
             save_prefs()
-            rp_hide_from_capture(if v { 1 } else { 0 })
+            rp_hide_from_capture(v)
           })
         })
         toggle_row(g, false, fn() { t(if is_mac() { "登录时自动启动" } else { "开机时启动" }) }, fn() { t(if is_mac() { "登录 macOS 后自动开始后台录制" } else { "登录 Windows 后自动开始后台录制" }) }, fn() { sets().autostart }, fn(v) { settings.autostart = v })

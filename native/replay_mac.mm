@@ -4,7 +4,6 @@
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <pwd.h>
-#include <sys/statvfs.h>
 #include <sys/sysctl.h>
 #include <atomic>
 
@@ -268,63 +267,6 @@ rp_buf_t rp_read(const uint8_t *path, int64_t path_len, double offset, int32_t l
   return b;
 }
 
-rp_buf_t rp_exe_dir(void) {
-  std::string exe = rp_self_exe_path();
-  size_t slash = exe.find_last_of('/');
-  if (slash != std::string::npos) exe.resize(slash);
-  return rp_bytes_str(exe);
-}
-
-double rp_disk_free(const uint8_t *dir, int64_t dir_len) {
-  std::string p = rp_str(dir, dir_len);
-  while (!p.empty()) {
-    struct statvfs vfs;
-    if (statvfs(p.c_str(), &vfs) == 0) {
-      return (double)vfs.f_bavail * (double)vfs.f_frsize;
-    }
-    size_t slash = p.find_last_of('/');
-    if (slash == std::string::npos) break;
-    if (slash == 0) {
-      struct statvfs root_vfs;
-      if (statvfs("/", &root_vfs) == 0) return (double)root_vfs.f_bavail * (double)root_vfs.f_frsize;
-      break;
-    }
-    p.resize(slash);
-  }
-  return -1.0;
-}
-
-int32_t rp_local_offset(void) {
-  @autoreleasepool {
-    return (int32_t)([[NSTimeZone localTimeZone] secondsFromGMTForDate:[NSDate date]] / 60);
-  }
-}
-
-int32_t rp_copy_file(const uint8_t *path, int64_t path_len) {
-  std::string s = rp_str(path, path_len);
-  if (s.empty()) return 0;
-  const char *test_out = getenv("REPLAY_TEST_COPY_FILE");
-  if (test_out && test_out[0]) {
-    return rp_write_file_raw(test_out, s.data(), s.size()) ? 1 : 0;
-  }
-  if (rp_env_set("REPLAY_NO_CLIPBOARD")) return 0;
-  @autoreleasepool {
-    NSString *ns = [NSString stringWithUTF8String:s.c_str()];
-    if (!ns) return 0;
-    NSURL *u = [NSURL fileURLWithPath:ns];
-    if (!u) return 0;
-    __block BOOL ok = NO;
-    void (^work)(void) = ^{
-      NSPasteboard *pb = [NSPasteboard generalPasteboard];
-      [pb clearContents];
-      ok = [pb writeObjects:@[u]];
-    };
-    if ([NSThread isMainThread]) work();
-    else dispatch_sync(dispatch_get_main_queue(), work);
-    return ok ? 1 : 0;
-  }
-}
-
 rp_buf_t rp_pick_folder(void) {
   const char *canned = getenv("REPLAY_TEST_PICK_FOLDER");
   if (canned) return rp_bytes_str(std::string(canned));
@@ -443,19 +385,6 @@ int32_t rp_system_light(void) {
   }
 }
 
-int32_t rp_system_chinese(void) {
-  @autoreleasepool {
-    NSString *first = [NSLocale preferredLanguages].firstObject;
-    return (first && [first hasPrefix:@"zh"]) ? 1 : 0;
-  }
-}
-
-int32_t rp_animations_off(void) {
-  @autoreleasepool {
-    return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion] ? 1 : 0;
-  }
-}
-
 int32_t rp_fullscreen(int32_t on) {
   @autoreleasepool {
     NSWindow *w = rp_main_win();
@@ -475,19 +404,6 @@ void rp_window_dark(int32_t on) {
     NSWindow *w = rp_main_win();
     if (!w) return;
     w.appearance = [NSAppearance appearanceNamed:on ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
-  }
-}
-
-void rp_hide_from_capture(int32_t on) {
-  @autoreleasepool {
-    if (!NSApp) return;
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    NSWindowSharingType want = on ? NSWindowSharingNone : NSWindowSharingReadOnly;
-#pragma clang diagnostic pop
-    for (NSWindow *w in NSApp.windows) {
-      if (w.sharingType != want) w.sharingType = want;
-    }
   }
 }
 

@@ -1,8 +1,11 @@
-// Note: Pion `test` blocks do not receive a `World` capability (same as pion std/os/os_test.pion),
-// so this test covers the World-free primitives (`fs_write_atomic_bytes`, native `rp_read`, `rp_buf`
+import "fs"
+import "hostapi"
+
+// This test covers the World-free primitives (`fs_write_atomic_bytes`, native `rp_read`, `rp_buf`
 // roundtrip, `sf_compat` helpers) and verifies safe fallback when `rp_world_slot` is unset.
-test "ffi_rp atomic write, native rp_read, rp_buf roundtrip, and sf_compat helpers" {
-  let tmp_root = env_or("TMPDIR", env_or("TEMP", "/tmp"))
+// (the temp folder from std/fs: ui::env reads the host's environment, which a test has no host for)
+test "ffi_rp atomic write, native rp_read, rp_buf roundtrip, and sf_compat helpers" (w : World) {
+  let tmp_root = fs::temp_dir(w)
   let f1 = pjoin(tmp_root, "sr-wave1-ffi-test.bin")
   assert_true(rp_write(cstr(f1), "hello world".to_bytes()) == 1, "rp_write atomic")
 
@@ -14,11 +17,73 @@ test "ffi_rp atomic write, native rp_read, rp_buf roundtrip, and sf_compat helpe
   assert_true(rp_cstr_to_string(cstr("abc")) == "abc", "rp_cstr_to_string strips NUL")
 
   // Native rp_buf_t getters return non-empty strings without leaks or truncation
-  assert_true(text_of(rp_exe_dir()).length() > 0, "rp_exe_dir non-empty")
   assert_true(text_of(rp_windows_version()).length() > 0, "rp_windows_version non-empty")
   assert_true(text_of(rp_gpu()).length() > 0, "rp_gpu non-empty")
 
   // Without World initialized in unit tests, World-backed helpers degrade safely
   assert_true(rp_size(cstr(f1)) == -1.0, "rp_size without World returns -1")
   assert_true(rp_list(cstr(tmp_root)).length() == 0, "rp_list without World returns empty")
+  assert_true(rp_exe_dir() == "", "rp_exe_dir without World is empty")
+  assert_true(rp_disk_free(cstr(tmp_root)) == -1.0, "rp_disk_free without World returns -1")
+}
+
+// The std/os and std/fs answers behind rp_exe_dir, rp_local_offset_now and rp_disk_free (the slot set back as it was).
+test "rp_exe_dir, rp_local_offset_now and rp_disk_free with World" (w : World) {
+  let was = rp_world_slot.w
+  rp_world_init(w)
+  let dir = rp_exe_dir()
+  assert_true(dir != "" && !dir.ends_with("/") && !dir.ends_with("\\"), "rp_exe_dir: a folder, no separator at its end")
+  assert_true(fs_is_dir(w, dir), "rp_exe_dir is a folder")
+  let off = rp_local_offset_now()
+  assert_true(off >= -14 * 60 && off <= 14 * 60, "rp_local_offset_now within UTC-14..UTC+14")
+  let tmp_root = fs::temp_dir(w)
+  let free = rp_disk_free(cstr(tmp_root))
+  assert_true(free > 0.0, "rp_disk_free of the temp folder")
+  // a folder not there yet: the disk of the nearest folder of it that is (as the Buffer folder before it is made)
+  let missing = rp_disk_free(cstr(pjoin(pjoin(tmp_root, "sr-wave2-no-such-dir"), "deeper")))
+  assert_true(missing > 0.0, "rp_disk_free of a folder not there yet: its nearest parent's disk")
+  assert_true(rp_disk_free(cstr("")) == -1.0, "rp_disk_free of no path")
+  rp_world_slot.w = was
+}
+
+// rp_disk_free's walk up: the folder a path is in, never past its root (a drive's, a share's or `/`).
+test "rp_path_up keeps drive, share and POSIX roots" {
+  assert_true(rp_path_up("C:\\missing") == "C:\\", "C:\\missing")
+  assert_true(rp_path_up("C:\\a\\b\\") == "C:\\a", "C:\\a\\b\\")
+  assert_true(rp_path_up("C:\\") == "", "C:\\ is a root")
+  assert_true(rp_path_up("C:") == "", "C: is a root")
+  assert_true(rp_path_up("C:/a") == "C:/", "C:/a")
+  assert_true(rp_path_up("\\\\srv\\share\\missing") == "\\\\srv\\share\\", "a share's folder")
+  assert_true(rp_path_up("\\\\srv\\share\\a\\b") == "\\\\srv\\share\\a", "a share's folder's folder")
+  assert_true(rp_path_up("\\\\srv\\share\\") == "", "a share is a root")
+  assert_true(rp_path_up("\\\\srv\\share") == "", "a share without its separator is a root")
+  assert_true(rp_path_up("/missing") == "/", "/missing")
+  assert_true(rp_path_up("/a/b//") == "/a", "/a/b//")
+  assert_true(rp_path_up("/") == "", "/ is a root")
+  assert_true(rp_path_up("a/b") == "a", "relative a/b")
+  assert_true(rp_path_up("a") == "", "relative a: nothing above it")
+  assert_true(rp_path_up("") == "", "no path")
+}
+
+// The file copy asks the host with the clipboard's generation as it was asked, so that what is copied while the host
+// checks the file is kept.
+test "rp_copy_file_then hands the host the clipboard generation" {
+  let was = hostapi::host()
+  let h = hostapi::Host::noop()
+  let asked : Array[(String, Int64)] = []
+  h.clipboard_files_supported = fn() { true }
+  h.clipboard_gen = fn() { 42L }
+  h.clipboard_set_files_then = fn(paths, done, gen) {
+    asked.push((paths[0], gen))
+    done(true)
+  }
+  hostapi::set_host(h)
+  let told : Array[Bool] = []
+  rp_copy_file_then("/clips/a.mp4", fn(ok) { told.push(ok) })
+  rp_copy_file_then("", fn(ok) { told.push(ok) })
+  hostapi::set_host(was)
+  assert_true(asked.length() == 1, "one file asked for")
+  let (path, gen) = asked[0]
+  assert_true(path == "/clips/a.mp4" && gen == 42L, "the path with generation 42")
+  assert_true(told.length() == 2 && told[0] && !told[1], "told true, then false for no path")
 }

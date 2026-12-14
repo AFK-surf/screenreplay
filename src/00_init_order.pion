@@ -155,6 +155,9 @@ let delete_pending : signals::Signal[String] = signals::signal("")
 
 let library_message : signals::Signal[String] = signals::signal("")
 
+// Bumped as anything is said in library_message (say_library) or a copy is asked whose answer may come later.
+let library_said_seq : signals::Ref[Int] = signals::ref_new(0)
+
 let clips_per_page : Int = 8
 
 let clip_durations : collections::OrderedMap[String, Double] = collections::ordered_map_new()
@@ -329,6 +332,13 @@ let inproc_tray_pos : signals::Ref[(Int, Int)] = signals::ref_new((0, 0))
 
 let popups_wired : signals::Ref[Bool] = signals::ref_new(false)
 
+// What each of the first window, the tray popup and the note popup was last told of being kept out of captures: (its
+// window id, kept out), -1 none told (rp_hide_from_capture).
+let capture_told : signals::Ref[Array[(Int, Bool)]] = signals::ref_new([(-1, false), (-1, false), (-1, false)])
+
+// Whether the first window has been seen shown (rp_hide_from_capture tells it again then, once).
+let capture_first_seen : signals::Ref[Bool] = signals::ref_new(false)
+
 let first_show_waits : signals::Ref[Option[view::View]] = signals::ref_new(None)
 
 let awaiting_first_show : signals::Signal[Bool] = signals::signal(false)
@@ -477,6 +487,9 @@ let pic_last_click : signals::Ref[Double] = signals::ref_new(-1.0e9)
 let saved : signals::Signal[String] = signals::signal("")
 
 let saved_path : signals::Signal[String] = signals::signal("")
+
+// Bumped as anything is said in saved (say_saved, saved_said).
+let saved_said_seq : signals::Ref[Int] = signals::ref_new(0)
 
 let menu_up : signals::Signal[Bool] = signals::signal(false)
 

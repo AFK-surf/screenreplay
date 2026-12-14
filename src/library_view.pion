@@ -3,6 +3,13 @@ import "signals"
 import "ui"
 import "view"
 
+// What the library's foot says (`library_message`), told apart from any said before it (`library_said_seq`), so that a
+// clipboard answer coming late does not say over it.
+fn say_library(s : String) -> Unit {
+  library_said_seq.v += 1
+  library_message.set(s)
+}
+
 fn clips_read() -> Unit {
   load_clips()
   clips_rev.set(clips_rev.untracked() + 1)}
@@ -145,7 +152,7 @@ fn clip_card(parent : view::View, name : String) -> Unit {
           text_button(b, fn() { t("取消") }, fn() { delete_pending.set("") }, ghost=true, small=true) |> ignore
           let del = text_button(b, fn() { t("删除") }, fn() {
             let result = rp_recycle(cstr(path))
-            library_message.set(
+            say_library(
               if result == 0 {
                 t(if is_mac() { "已移到废纸篓，可在废纸篓恢复" } else { "已移到回收站，可在回收站恢复" })
               } else {
@@ -158,13 +165,21 @@ fn clip_card(parent : view::View, name : String) -> Unit {
           tip(del, fn() { t(if is_mac() { "移到废纸篓" } else { "移到回收站" }) })
         } else {
           icon_button(b, fn() { "copy" }, fn() { t("复制") }, fn() {
-            library_message.set(
-              if rp_copy_file(cstr(path)) == 1 {
-                tf("已复制「{0}」，可直接粘贴到聊天或文件夹", [clip_title(name)])
-              } else {
-                t("没能复制到剪贴板")
-              },
-            )
+            library_said_seq.v += 1
+            let seq = library_said_seq.v
+            rp_copy_file_then(path, fn(ok) {
+              // (said only while nothing was said since: a deleted clip's note is not said over)
+              if library_said_seq.v != seq {
+                return
+              }
+              library_message.set(
+                if ok {
+                  tf("已复制「{0}」，可直接粘贴到聊天或文件夹", [clip_title(name)])
+                } else {
+                  t("没能复制到剪贴板")
+                },
+              )
+            })
           })
           |> ignore
           icon_button(b, fn() { "folder" }, fn() { t(if is_mac() { "在 Finder 中显示" } else { "打开位置" }) }, fn() { rp_reveal(cstr(path)) }) |> ignore
@@ -425,9 +440,11 @@ fn clip_player_layer(root : view::View) -> Unit {
             |> ignore
             let (copied, copied_lately) = row.holds_for(1600.0, later=true)
             icon_button(row, fn() { if copied_lately() { "check" } else { "copy" } }, fn() { t("复制") }, fn() {
-              if rp_copy_file(cstr(path)) == 1 {
-                copied()
-              }
+              rp_copy_file_then(path, fn(ok) {
+                if ok {
+                  copied()
+                }
+              })
             }, stage=true, tip_words=fn() { if copied_lately() { t("已复制") } else { t("复制到剪贴板") } })
             |> ignore
             icon_button(row, fn() { "folder" }, fn() { t(if is_mac() { "在 Finder 中显示" } else { "打开位置" }) }, fn() { rp_reveal(cstr(path)) }, stage=true, tip_words=fn() {

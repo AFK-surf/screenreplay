@@ -11,6 +11,7 @@ on:
       - 'assets/svg/icon-rec.svg'
       - 'site/img/icon.png'
       - 'pion.toml'
+      - 'pion.lock'
       - 'scripts/build-mac.sh'
       - 'scripts/sign-mac.sh'
       - 'scripts/check-no-moonbit-bridge.sh'
@@ -23,6 +24,7 @@ on:
       - 'assets/svg/icon-rec.svg'
       - 'site/img/icon.png'
       - 'pion.toml'
+      - 'pion.lock'
       - 'scripts/build-mac.sh'
       - 'scripts/sign-mac.sh'
       - 'scripts/check-no-moonbit-bridge.sh'
@@ -35,18 +37,18 @@ concurrency:
   group: macos-package-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  INVAR_SHA: 9319949cb878b36bc244d0f8ddd24e6cf6d9bb7d
-  PION_PACKAGES_SHA: 5f1d4bd279bb2135acd2601ddbe0350d62f8234a
-  PION_SHA: a20749c6b64ad76055f22342d538af343caa7961
+  PION_SHA: 12911f5699625c216a5aa056d3637f5c66624d46
 jobs:
   package:
     runs-on: macos-15
     timeout-minutes: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && 15 || 3 }}
     steps:
       - name: Record job start
+        timeout-minutes: 1
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Checkout ScreenReplay
+        timeout-minutes: 1
         uses: actions/checkout@v4
         with:
           path: screenreplay
@@ -55,29 +57,16 @@ jobs:
         timeout-minutes: 1
         run: bash screenreplay/scripts/check-no-moonbit-bridge.sh
 
-      - name: Checkout dependencies (invar, pion-packages, pion)
+      # (Invar comes in as pion.toml's git dependencies, pinned in pion.lock, into the pion CAS's git cache)
+      - name: Checkout pion
         timeout-minutes: 3
         run: |
           set -eu
-          clone_sha() {
-            local repo="$1" sha="$2" dir="$3"
-            mkdir -p "$dir"
-            git -C "$dir" init -q
-            git -C "$dir" remote add origin "https://github.com/$repo.git"
-            git -C "$dir" fetch --depth 1 -q origin "$sha"
-            git -C "$dir" checkout -q FETCH_HEAD
-          }
-          clone_sha AFK-surf/invar "$INVAR_SHA" invar &
-          PID1=$!
-          clone_sha AFK-surf/pion-packages "$PION_PACKAGES_SHA" pion-packages &
-          PID2=$!
-          clone_sha AFK-surf/pion "$PION_SHA" pion &
-          PID3=$!
-          FAIL=0
-          for pid in "$PID1" "$PID2" "$PID3"; do
-            wait "$pid" || FAIL=1
-          done
-          [ "$FAIL" -eq 0 ] || exit 1
+          mkdir -p pion
+          git -C pion init -q
+          git -C pion remote add origin https://github.com/AFK-surf/pion.git
+          git -C pion fetch --depth 1 -q origin "$PION_SHA"
+          git -C pion checkout -q FETCH_HEAD
 
       # (vendor/PermissionFlow needs Swift tools 6.2: the newest Xcode on the runner, not its default)
       - name: Select the newest Xcode
@@ -89,6 +78,7 @@ jobs:
 
       - name: Restore pion toolchain cache
         id: pion-cache
+        timeout-minutes: 3
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -129,6 +119,7 @@ jobs:
 
       - name: Save pion toolchain cache
         if: steps.pion-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 3
         uses: actions/cache/save@v4
         with:
           path: |
@@ -141,15 +132,18 @@ jobs:
       # instead of writing their own copies that evict main's)
       - name: Restore pion CAS
         id: cas-cache
+        timeout-minutes: 3
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/pion-cas
-          key: pion-cas-macos-arm64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**') }}
+          key: pion-cas-macos-arm64-${{ env.PION_SHA }}-${{ hashFiles('screenreplay/pion.lock') }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**') }}
           restore-keys: |
-            pion-cas-macos-arm64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-
+            pion-cas-macos-arm64-${{ env.PION_SHA }}-${{ hashFiles('screenreplay/pion.lock') }}-
+            pion-cas-macos-arm64-${{ env.PION_SHA }}-
 
       - name: Restore SwiftPM build
         id: swiftpm-cache
+        timeout-minutes: 3
         uses: actions/cache/restore@v4
         with:
           path: screenreplay/mac/.build
@@ -168,28 +162,50 @@ jobs:
 
       - name: Save pion CAS
         if: github.ref == 'refs/heads/main' && steps.cas-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 3
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/pion-cas
-          key: pion-cas-macos-arm64-${{ env.PION_SHA }}-${{ env.INVAR_SHA }}-${{ env.PION_PACKAGES_SHA }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**') }}
+          key: pion-cas-macos-arm64-${{ env.PION_SHA }}-${{ hashFiles('screenreplay/pion.lock') }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**') }}
 
       - name: Save SwiftPM build
         if: github.ref == 'refs/heads/main' && steps.swiftpm-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 3
         uses: actions/cache/save@v4
         with:
           path: screenreplay/mac/.build
           key: swiftpm-macos-arm64-${{ hashFiles('screenreplay/mac/Package.swift', 'screenreplay/mac/Package.resolved', 'screenreplay/mac/Sources/**', 'screenreplay/mac/vendor/**') }}
 
-      - name: Sign and notarize ScreenReplay.app
+      # (signing in steps of its own, so that only Apple's notary wait has the release run's longer limit: AFK-surf/pion
+      # docs/ci-template.md, "Release Exception"; scripts/sign-mac.sh says what each does)
+      - name: Sign ScreenReplay.app
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        timeout-minutes: 3
         env:
           MACOS_DEVELOPER_ID_KEYCHAIN_B64_1: ${{ secrets.MACOS_DEVELOPER_ID_KEYCHAIN_B64_1 }}
           MACOS_DEVELOPER_ID_KEYCHAIN_B64_2: ${{ secrets.MACOS_DEVELOPER_ID_KEYCHAIN_B64_2 }}
           KEYCHAIN_PASSWORD_AFK: ${{ secrets.KEYCHAIN_PASSWORD_AFK }}
-        run: bash screenreplay/scripts/sign-mac.sh screenreplay/out/mac/ScreenReplay.app
+        run: bash screenreplay/scripts/sign-mac.sh sign screenreplay/out/mac/ScreenReplay.app
+
+      - name: Notarize ScreenReplay.app
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        env:
+          NOTARY_PROFILE: AFK-Developer-ID-Keychain
+        run: xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "$NOTARY_PROFILE" --keychain "$NOTARY_KEYCHAIN" --wait
+
+      - name: Staple and zip ScreenReplay.app
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        timeout-minutes: 3
+        run: bash screenreplay/scripts/sign-mac.sh finish screenreplay/out/mac/ScreenReplay.app
+
+      - name: Close the signing keychain
+        if: always() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/'))
+        timeout-minutes: 1
+        run: bash screenreplay/scripts/sign-mac.sh cleanup
 
       - name: Upload signed ScreenReplay-mac
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        timeout-minutes: 3
         uses: actions/upload-artifact@v4
         with:
           name: ScreenReplay-mac
@@ -197,6 +213,7 @@ jobs:
 
       - name: Check 60s duration target
         if: always()
+        timeout-minutes: 1
         run: |
           ELAPSED=$(( $(date +%s) - JOB_START_EPOCH ))
           echo "Job macos-package duration: ${ELAPSED}s"
