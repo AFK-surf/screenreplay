@@ -661,7 +661,18 @@ internal sealed class RecorderApp : IDisposable
             }
 
             await FlushIfAskedAsync();
+            if (exiting)
+            {
+                return;
+            }
+
             TraceIfAsked();
+            if (recorder?.IsRunning != true && !starting)
+            {
+                SetStatus("starting");
+                return;
+            }
+
             if (!windows.Active)
             {
                 windows.Active = true;
@@ -1291,7 +1302,11 @@ internal sealed class RecorderApp : IDisposable
 
         try
         {
-            await recorder.FlushAsync(CancellationToken.None);
+            await recorder.FlushAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        catch (TimeoutException)
+        {
+            Log("flush timed out");
         }
         catch (Exception ex)
         {
