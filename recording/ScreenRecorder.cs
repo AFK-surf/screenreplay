@@ -31,6 +31,7 @@ public sealed class ScreenRecorder : IAsyncDisposable
     private readonly object segmentsGate = new();
     private readonly List<Open> segments = new();
     private readonly List<Task> closing = new();
+    private readonly List<TaskCompletionSource> closingFlushes = new();
 
     private Gpu? gpu;
     // Owned exclusively by ClockLoop thread.
@@ -45,6 +46,7 @@ public sealed class ScreenRecorder : IAsyncDisposable
     private IMFVideoSampleAllocatorEx? allocator;
     private Thread? clockThread;
     private Thread? audioThread;
+    private volatile bool running;
     private volatile bool stopAsked;
     private volatile bool videoDone;
     private TaskCompletionSource? flushAsked;
@@ -78,7 +80,7 @@ public sealed class ScreenRecorder : IAsyncDisposable
 
     public SegmentStore Store { get; }
 
-    public bool IsRunning { get; private set; }
+    public bool IsRunning => running;
 
     public CaptureTarget? Target { get; private set; }
 
@@ -142,6 +144,7 @@ public sealed class ScreenRecorder : IAsyncDisposable
         videoDone = false;
         displayChanged = false;
         renewAsked = null;
+        CompletePendingFlush();
         gpu = new Gpu();
         var display = DisplayColor.Of(MonitorOf(target));
         Report("info", "display.color", Describe(display));
@@ -210,7 +213,7 @@ public sealed class ScreenRecorder : IAsyncDisposable
         }
 
         stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        IsRunning = true;
+        running = true;
         utcAtQpc = DateTimeOffset.UtcNow;
         qpcAtUtc = Native.NowHns();
         clockThread = new Thread(() => ClockLoop(first)) { IsBackground = true, Name = "recorder clock", Priority = ThreadPriority.Highest };
@@ -276,9 +279,27 @@ public sealed class ScreenRecorder : IAsyncDisposable
             var gaps = new GapWatch();
             try
             {
+                bool RestartIfDeviceRemoved(int devReason)
+                {
+                    if (devReason == 0)
+                    {
+                        return false;
+                    }
+
+                    Report("warning", "capture.restarting", $"the GPU device was removed (deviceRemoved=0x{devReason:X8}): restarting recorder");
+                    faultOnStop = new COMException("the GPU device was removed", devReason);
+                    stopAsked = true;
+                    return true;
+                }
+
                 while (!stopAsked)
                 {
                     Thread.Sleep(100);
+                    if (stopAsked)
+                    {
+                        break;
+                    }
+
                     var now = Native.NowHns();
                     var inputHns = options.Activity?.LastHns ?? 0;
                     if (!primary.IsWindow && DisplayMemory.ScreenIsOn && gaps.Check(published, published.LastGap, now, inputHns, Native.GetCursorPos(out var cursorAt) ? cursorAt : null) is { } gapNote)
@@ -304,7 +325,7 @@ public sealed class ScreenRecorder : IAsyncDisposable
                         {
                             var devReason = gpu?.DeviceRemovedReason ?? 0;
                             Report("warning", "capture.restarting",
-                                $"renewed capture stalled again without producing live frames (frames={published.Frames}, noFrame={(now - stall.LastFrameAt) / 10_000_000.0:0.1}s, deviceRemoved=0x{devReason:X8}): restarting recorder");
+                                $"renewed capture stalled again without producing live frames (frames={published.Frames}, noFrame={(now - stall.LastFrameAt) / 10_000_000.0:0.0}s, deviceRemoved=0x{devReason:X8}): restarting recorder");
                             faultOnStop = new CaptureStalledException("the capture stalled again after renewal");
                             stopAsked = true;
                             break;
@@ -312,8 +333,13 @@ public sealed class ScreenRecorder : IAsyncDisposable
                         else if (action == StallAction.Renew)
                         {
                             var devReason = gpu?.DeviceRemovedReason ?? 0;
+                            if (RestartIfDeviceRemoved(devReason))
+                            {
+                                break;
+                            }
+
                             var by = fgHns >= inputHns ? "fg/desktop" : "input";
-                            renew = $"no new frame in {(now - stall.LastFrameAt) / 10_000_000.0:0.1} s though {by} changed {(now - stall.PokedSince) / 10_000_000.0:0.1} s ago (frames={published.Frames}, streak={stall.StallStreak}, deviceRemoved=0x{devReason:X8})";
+                            renew = $"no new frame in {(now - stall.LastFrameAt) / 10_000_000.0:0.0} s though {by} changed {(now - stall.PokedSince) / 10_000_000.0:0.0} s ago (frames={published.Frames}, streak={stall.StallStreak}, deviceRemoved=0x{devReason:X8})";
                             renewIsStall = true;
                         }
                     }
@@ -321,6 +347,11 @@ public sealed class ScreenRecorder : IAsyncDisposable
                     var look = displayChanged || now - lastDisplay >= DisplayEvery;
                     if (look)
                     {
+                        if (RestartIfDeviceRemoved(gpu?.DeviceRemovedReason ?? 0))
+                        {
+                            break;
+                        }
+
                         displayChanged = false;
                         lastDisplay = now;
                         var looked = DisplayColor.Of(monitor);
@@ -360,6 +391,11 @@ public sealed class ScreenRecorder : IAsyncDisposable
                             pending = null;
                             var wasStall = pendingFromStall;
                             pendingFromStall = false;
+                            if (RestartIfDeviceRemoved(devReason))
+                            {
+                                break;
+                            }
+
                             if (stall.NoteSourceFailed(now, wasStall, DisplayMemory.ScreenIsOn || stallTest))
                             {
                                 Report("warning", "capture.restarting", $"renewed capture gave no picture twice (deviceRemoved=0x{devReason:X8}): restarting recorder");
@@ -378,6 +414,11 @@ public sealed class ScreenRecorder : IAsyncDisposable
 
                     if (pending is null && ((hdr != intendedHdr && look) || renew is not null))
                     {
+                        if (stopAsked || RestartIfDeviceRemoved(gpu?.DeviceRemovedReason ?? 0))
+                        {
+                            break;
+                        }
+
                         try
                         {
                             pending = MakeCapture(primary, display);
@@ -657,6 +698,8 @@ public sealed class ScreenRecorder : IAsyncDisposable
             }
 
             videoDone = true;
+            stopAsked = true;
+            CompletePendingFlush();
             Native.CloseHandle(timer);
             if (mmcss != IntPtr.Zero)
             {
@@ -680,7 +723,6 @@ public sealed class ScreenRecorder : IAsyncDisposable
         }
 
         audioThread?.Join(TimeSpan.FromSeconds(5));
-        stopAsked = true;
         sourceThread?.Join(TimeSpan.FromSeconds(5));
         CloseDue(long.MaxValue);
         Task[] waiting;
@@ -701,7 +743,8 @@ public sealed class ScreenRecorder : IAsyncDisposable
         faultOnStop = null;
         TearDown();
         Report("info", "recorder.stopped", fault is null ? "stopped" : "stopped on an error");
-        IsRunning = false;
+        running = false;
+        CompletePendingFlush();
         stopped?.TrySetResult();
         if (fault is not null && !stopRequestedByCaller)
         {
@@ -789,6 +832,12 @@ public sealed class ScreenRecorder : IAsyncDisposable
                     : 0;
                 segments.RemoveAt(i--);
                 closing.RemoveAll(t => t.IsCompleted);
+                closingFlushes.RemoveAll(f => f.Task.IsCompleted);
+                if (open.Flushed is { } flushed)
+                {
+                    closingFlushes.Add(flushed);
+                }
+
                 closing.Add(Task.Run(() =>
                 {
                     if (lateBy > 0)
@@ -1110,16 +1159,25 @@ public sealed class ScreenRecorder : IAsyncDisposable
         }
     }
 
+    private void CompletePendingFlush() => Interlocked.Exchange(ref flushAsked, null)?.TrySetResult();
+
     public Task FlushAsync(CancellationToken cancel = default)
     {
-        if (!IsRunning)
+        if (!running || videoDone)
         {
             return Task.CompletedTask;
         }
 
         var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var before = Interlocked.CompareExchange(ref flushAsked, asked, null);
-        return (before ?? asked).Task.WaitAsync(cancel);
+        var pending = Interlocked.CompareExchange(ref flushAsked, asked, null) ?? asked;
+        // Re-check after the full fence so a flush queued concurrently with ClockLoop exiting cannot be orphaned.
+        if (!running || videoDone)
+        {
+            CompletePendingFlush();
+            return Task.CompletedTask;
+        }
+
+        return pending.Task.WaitAsync(cancel);
     }
 
     public async Task StopAsync(CancellationToken cancel = default)
@@ -1176,6 +1234,7 @@ public sealed class ScreenRecorder : IAsyncDisposable
         audioThread = null;
         clockThread = null;
         sourceThread = null;
+        CompletePendingFlush();
         lock (segmentsGate)
         {
             foreach (var open in segments)
@@ -1185,6 +1244,13 @@ public sealed class ScreenRecorder : IAsyncDisposable
             }
 
             segments.Clear();
+            foreach (var flushed in closingFlushes)
+            {
+                flushed.TrySetResult();
+            }
+
+            closingFlushes.Clear();
+            closing.Clear();
         }
     }
 
