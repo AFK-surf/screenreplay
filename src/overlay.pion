@@ -69,6 +69,65 @@ fn shortcut_words(action : String) -> String {
     _ => ""
   }}
 
+let menu_min_w : Double = 200.0
+let menu_max_w : Double = 340.0
+let menu_pad_x : Double = 28.0
+let menu_gap_x : Double = 8.0
+let menu_check_col_w : Double = 23.0
+let menu_label_size : Double = 14.0
+let menu_key_size : Double = 12.0
+
+fn menu_panel_width(entries : Array[Option[MenuEntry]]) -> Double {
+  let mut checks = false
+  for e in entries {
+    match e {
+      Some(m) if m.key == "✓" => checks = true
+      _ => ()
+    }
+  }
+  let mut max_w = menu_min_w
+  for e in entries {
+    match e {
+      Some(m) => {
+        let mut row_w = menu_pad_x + (if checks { menu_check_col_w } else { 0.0 }) + sf_node_words_w(m.label, menu_label_size)
+        if !checks && m.key != "" {
+          row_w += menu_gap_x + sf_node_words_w(m.key, menu_key_size)
+        }
+        max_w = dmax(max_w, row_w)
+      }
+      None => ()
+    }
+  }
+  clamp(max_w.ceil(), menu_min_w, menu_max_w)
+}
+
+// Shorten long app names on UTF-8 codepoint boundaries inside the quotes so the action
+// suffix ("」这一整段" / closing quote) and trailing duration stay inside the menu panel.
+fn clip_stretch_label(name : String, dur : String) -> String {
+  let full = tf("剪辑「{0}」这一整段", [name])
+  let key_w = if dur != "" { sf_node_words_w(dur, menu_key_size) + menu_gap_x } else { 0.0 }
+  let budget = menu_max_w - menu_pad_x - key_w - 16.0
+  if sf_node_words_w(full, menu_label_size) <= budget {
+    return full
+  }
+  let n = name.length()
+  let mut pos = 0
+  let mut best = ""
+  while pos < n {
+    let step = utf8_lead_len(name.code_unit_at(pos))
+    let next = imin(n, pos + step)
+    let prefix = str_trim_end_chars(name.slice(0, next), " \t")
+    let cand = tf("剪辑「{0}」这一整段", [prefix + "…"])
+    if sf_node_words_w(cand, menu_label_size) <= budget {
+      best = cand
+      pos = next
+    } else {
+      break
+    }
+  }
+  if best != "" { best } else { tf("剪辑「{0}」这一整段", ["…"]) }
+}
+
 pub struct MenuEntry {
   label : String
   key : String
@@ -138,9 +197,10 @@ fn open_moment_menu(x : Double, y : Double, at : Double, at_playhead : Bool) -> 
   match stretch_at(at) {
     Option::Some((a, z)) => {
       let name = app_name(app_at(at))
+      let dur = clock(z - a)
       entries.push(Some(MenuEntry::{
-        label: tf("剪辑「{0}」这一整段", [name]),
-        key: clock(z - a),
+        label: clip_stretch_label(name, dur),
+        key: dur,
         act: fn() { clip_stretch(a, z) },
       }))
     }
@@ -212,7 +272,8 @@ fn menu_layer(root : view::View) -> Unit {
               for e in es {
                 h += if e is Some(_) { 32.0 } else { 9.0 }
               }
-              let x = clamp(x, 8.0, dmax(8.0, ww - 260.0))
+              let menu_w = menu_panel_width(es)
+              let x = clamp(x, 8.0, dmax(8.0, ww - menu_w - 8.0))
               let y = if y + h > wh - 8.0 { dmax(8.0, y - h) } else { y }
               (x, y)
             }
@@ -247,7 +308,7 @@ fn menu_layer(root : view::View) -> Unit {
             }
             Option::None => []
           }
-        }, close_menu, min_width=200.0)
+        }, close_menu, min_width=menu_min_w, max_width=menu_max_w)
         |> ignore
       })
       |> ignore
