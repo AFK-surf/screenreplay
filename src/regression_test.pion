@@ -657,3 +657,100 @@ test "4K 150% crop overlay avoids full-canvas vector atlas blowup and sparse tim
     Option::None => assert_true(false, "expected filter dim layers")
   }
 }
+
+test "right-click menu keeps long app names and right-edge panel inside bounds" {
+  test_reset_fixture()
+  segs.clear()
+  apps.clear()
+  let base = 1795600000000.0
+  segs.push(Seg::{ path: "seg1.mp4", start: base, dur: 60000.0, size: 15000000.0, fps: 30 })
+  segs.push(Seg::{ path: "seg2.mp4", start: base + 60000.0, dur: 60000.0, size: 15000000.0, fps: 30 })
+  apps.push((base, "Chrome"))
+  apps.push((base + 10000.0, "Wallpaper Engine User Interface"))
+  apps.push((base + 114000.0, "超级无敌非常长的中文桌面应用程序名称测试工具"))
+  data_changed()
+
+  let t = ui::Tester::tree(fn(root : view::View) {
+    the_root.v = Some(root)
+    ui::set_tree_theme(sf_ui_theme_now)
+    menu_layer(root)
+  }, w=800.0, h=380.0)
+  t.frame()
+
+  // Short app name stays intact.
+  language.set("zh")
+  open_moment_menu(240.0, 200.0, 5000.0, false)
+  let short_entries = match menu_shown.untracked() {
+    Some((_, _, es)) => es
+    None => []
+  }
+  match short_entries[short_entries.length() - 1] {
+    Some(e) => assert_eq_str(e.label, "剪辑「Chrome」这一整段", "short name stays untruncated")
+    None => assert_true(false, "expected stretch entry")
+  }
+
+  // Long English app name in zh mode: shortened inside quotes, suffix preserved, fits in panel.
+  open_moment_menu(760.0, 200.0, 30000.0, false)
+  t.frame()
+  t.frame(ms=16.0)
+  let zh_entries = match menu_shown.untracked() {
+    Some((_, _, es)) => es
+    None => []
+  }
+  let mut zh_label = ""
+  match zh_entries[zh_entries.length() - 1] {
+    Some(e) => {
+      zh_label = e.label
+      assert_true(e.label.starts_with("剪辑「"), "zh prefix kept: " + e.label)
+      assert_true(e.label.ends_with("…」这一整段"), "zh ellipsis and suffix kept: " + e.label)
+      assert_eq_str(e.key, "1:44", "stretch duration preserved")
+    }
+    None => assert_true(false, "expected long zh entry")
+  }
+  let glass = t.drawn_glass()
+  assert_true(glass.length() >= 1, "menu glass panel drawn")
+  let (panel_x, _, panel_w, _, _, _) = glass[0]
+  let panel_r = panel_x + panel_w
+  assert_true(panel_x >= 8.0 && panel_r <= 800.0 - 8.0 + 0.5, "right-edge menu stays inside window: panel=[\{panel_x}, \{panel_r}]")
+  let glyphs = t.glyphs_shown()
+  assert_true(glyphs.length() > 0, "menu glyphs drawn")
+  for g in glyphs {
+    let (gx0, _, gx1, _) = g
+    assert_true(gx0 >= panel_x && gx1 <= panel_r, "glyph [\{gx0}, \{gx1}] stays inside menu panel [\{panel_x}, \{panel_r}]")
+  }
+  assert_true(zh_label != "", "zh label non-empty")
+
+  // Long English app name in en mode: keeps closing quote.
+  language.set("en")
+  open_moment_menu(240.0, 200.0, 30000.0, false)
+  t.frame()
+  let en_entries = match menu_shown.untracked() {
+    Some((_, _, es)) => es
+    None => []
+  }
+  match en_entries[en_entries.length() - 1] {
+    Some(e) => {
+      assert_true(e.label.starts_with("Clip all of “"), "en prefix kept: " + e.label)
+      assert_true(e.label.ends_with("…”"), "en ellipsis and closing quote kept: " + e.label)
+    }
+    None => assert_true(false, "expected long en entry")
+  }
+
+  // Long CJK app name: truncated cleanly on UTF-8 codepoint boundary.
+  language.set("zh")
+  open_moment_menu(240.0, 200.0, 116000.0, false)
+  t.frame()
+  let cjk_entries = match menu_shown.untracked() {
+    Some((_, _, es)) => es
+    None => []
+  }
+  match cjk_entries[cjk_entries.length() - 1] {
+    Some(e) => {
+      assert_true(e.label.starts_with("剪辑「"), "cjk prefix kept: " + e.label)
+      assert_true(e.label.ends_with("…」这一整段"), "cjk ellipsis and suffix kept: " + e.label)
+    }
+    None => assert_true(false, "expected long cjk entry")
+  }
+  close_menu()
+  t.dispose()
+}
