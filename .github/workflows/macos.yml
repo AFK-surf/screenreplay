@@ -16,6 +16,8 @@ on:
       - 'scripts/build-mac.sh'
       - 'scripts/sign-mac.sh'
       - 'scripts/check-no-moonbit-bridge.sh'
+      - 'scripts/swiftpm-mtimes.py'
+      - 'scripts/test_swiftpm_mtimes.py'
       - '.github/workflows/macos.yml'
   pull_request:
     paths:
@@ -30,6 +32,8 @@ on:
       - 'scripts/build-mac.sh'
       - 'scripts/sign-mac.sh'
       - 'scripts/check-no-moonbit-bridge.sh'
+      - 'scripts/swiftpm-mtimes.py'
+      - 'scripts/test_swiftpm_mtimes.py'
       - '.github/workflows/macos.yml'
 permissions:
   contents: read
@@ -91,6 +95,8 @@ jobs:
           x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$x"
           swift --version
+          # (the SwiftPM cache is keyed by the compiler too: a runner image with a newer Xcode starts a cache of its own)
+          echo "SWIFT_VER_HASH=$(swift --version 2>&1 | shasum -a 256 | cut -c1-12)" >> "$GITHUB_ENV"
 
       - name: Restore pion toolchain cache
         id: pion-cache
@@ -177,9 +183,17 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: screenreplay/mac/.build
-          key: swiftpm-macos-arm64-${{ hashFiles('screenreplay/mac/Package.swift', 'screenreplay/mac/Package.resolved', 'screenreplay/mac/Sources/**', 'screenreplay/mac/Tests/**', 'screenreplay/mac/vendor/**') }}
+          key: swiftpm-macos-arm64-v2-${{ env.SWIFT_VER_HASH }}-${{ hashFiles('screenreplay/mac/Package.swift', 'screenreplay/mac/Package.resolved', 'screenreplay/mac/Sources/**', 'screenreplay/mac/Tests/**', 'screenreplay/mac/vendor/**') }}
           restore-keys: |
-            swiftpm-macos-arm64-
+            swiftpm-macos-arm64-v2-${{ env.SWIFT_VER_HASH }}-
+
+      # (checkout gives every source a fresh mtime, newer than the restored build, and SwiftPM would rebuild all of it:
+      # put back the recorded mtime of each source whose bytes are unchanged, so only what changed is recompiled)
+      - name: Restore SwiftPM source mtimes
+        timeout-minutes: 1
+        run: |
+          python3 -m unittest discover -s screenreplay/scripts -p 'test_swiftpm_mtimes.py'
+          python3 screenreplay/scripts/swiftpm-mtimes.py restore screenreplay/mac screenreplay/mac/.build/.src-mtimes.json
 
       - name: Test viewer and build ScreenReplay.app
         timeout-minutes: 3
@@ -195,13 +209,18 @@ jobs:
           path: ${{ runner.temp }}/pion-cas
           key: pion-cas-macos-arm64-${{ env.PION_SHA }}-${{ hashFiles('screenreplay/pion.lock') }}-${{ hashFiles('screenreplay/pion.toml', 'screenreplay/src/**', 'screenreplay/native/**') }}
 
+      - name: Record SwiftPM source mtimes
+        if: github.ref == 'refs/heads/main' && steps.swiftpm-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 1
+        run: python3 screenreplay/scripts/swiftpm-mtimes.py record screenreplay/mac screenreplay/mac/.build/.src-mtimes.json
+
       - name: Save SwiftPM build
         if: github.ref == 'refs/heads/main' && steps.swiftpm-cache.outputs.cache-hit != 'true'
         timeout-minutes: 3
         uses: actions/cache/save@v4
         with:
           path: screenreplay/mac/.build
-          key: swiftpm-macos-arm64-${{ hashFiles('screenreplay/mac/Package.swift', 'screenreplay/mac/Package.resolved', 'screenreplay/mac/Sources/**', 'screenreplay/mac/Tests/**', 'screenreplay/mac/vendor/**') }}
+          key: swiftpm-macos-arm64-v2-${{ env.SWIFT_VER_HASH }}-${{ hashFiles('screenreplay/mac/Package.swift', 'screenreplay/mac/Package.resolved', 'screenreplay/mac/Sources/**', 'screenreplay/mac/Tests/**', 'screenreplay/mac/vendor/**') }}
 
       # (signing in steps of its own, so that only Apple's notary wait has the release run's longer limit: AFK-surf/pion
       # docs/ci-template.md, "Release Exception"; scripts/sign-mac.sh says what each does)
