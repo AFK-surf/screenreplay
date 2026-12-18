@@ -55,11 +55,41 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 3
     steps:
-      - name: Record job start
+      # (Defender's real-time scan of every file pionc, clang and dotnet publish write is most of the build's time on
+      # the runner: exclude the build's directories and turn real-time scanning off, in a runspace of its own bounded at
+      # 12 s, as a hung WMI call cannot stop the job; any failure leaves the runner's default and the build goes on)
+      - name: Record job start & exclude Defender
+        timeout-minutes: 1
         shell: pwsh
         run: |
           $epoch = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
           "JOB_START_EPOCH=$epoch" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $paths = @(
+            $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, $env:RUNNER_TOOL_CACHE,
+            (Join-Path $env:USERPROFILE '.nuget'), (Join-Path $env:USERPROFILE '.cache'), $env:LOCALAPPDATA,
+            'C:\Program Files\LLVM', 'C:\Program Files\Microsoft Visual Studio', 'C:\Program Files (x86)\Windows Kits'
+          ) | Where-Object { $_ }
+          $ps = [powershell]::Create()
+          [void]$ps.AddScript({
+            param($paths)
+            try { Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction Stop } catch { $err = " ($($_.Exception.Message))" }
+            try { Add-MpPreference -ExclusionPath $paths -ErrorAction Stop; $ex = "excluded $($paths.Count) dirs" }
+            catch { $ex = "exclusions skipped: $($_.Exception.Message)" }
+            try { $rtp = if ((Get-MpComputerStatus).RealTimeProtectionEnabled) { "enabled$err" } else { "disabled" } }
+            catch { $rtp = "unknown: $($_.Exception.Message)" }
+            "Defender rtp=$rtp; $ex"
+          }).AddArgument($paths)
+          $run = $ps.BeginInvoke()
+          if ($run.AsyncWaitHandle.WaitOne(12000)) {
+            Write-Host "$($ps.EndInvoke($run)); configured in $($sw.ElapsedMilliseconds) ms"
+          } else {
+            # (disposing a runspace waits for its pipeline: stop it without waiting and leave the process directly)
+            [void]$ps.BeginStop($null, $null)
+            Write-Host "::warning title=Defender::not configured after $($sw.ElapsedMilliseconds) ms; continuing with the runner default"
+            [Console]::Out.Flush()
+            [Environment]::Exit(0)
+          }
 
       - name: Checkout ScreenReplay
         uses: actions/checkout@v4
