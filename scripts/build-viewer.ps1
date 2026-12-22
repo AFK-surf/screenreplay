@@ -108,10 +108,13 @@ if (-not (& $wv2Whole $wv2Dir)) {
 # pionc drives the C/C++ driver itself for the MSVC ABI (PION_WIN_ABI=msvc): it passes no --target, and links with
 # -fuse-ld=lld (lld-link). An LLVM whose clang already targets x86_64-pc-windows-msvc and ships lld-link beside it (the
 # official LLVM for Windows, as on GitHub's windows-2022 image) is used as it is: no wrapper to build, and lld-link links.
-# Any other clang (llvm-mingw: a MinGW default target) goes through a thin wrapper that adds the MSVC target and drops
-# -fuse-ld=lld so that MSVC's link.exe links instead; the wrapper is built again only when its source changes.
+# Other drivers need a wrapper to set the MSVC target. Only drop -fuse-ld=lld if lld-link is absent.
+$hasLldLink = Test-Path (Join-Path $clangDir "lld-link.exe")
+# Only link.exe needs the fallback. Keep pionc's ICF choice consistent with the actual linker.
+$icfLine = if ($hasLldLink) { "" } else { '@set "PION_NO_ICF=1"' }
+$skipLld = if ($hasLldLink) { "" } else { '    if (strcmp(argv[i], "-fuse-ld=lld") == 0) continue;' }
 $directMsvc = $false
-if ((Test-Path (Join-Path $clangDir "lld-link.exe")) -and (Test-Path $clangxxBin)) {
+if ($hasLldLink -and (Test-Path $clangxxBin)) {
     $prevNativePref = $PSNativeCommandUseErrorActionPreference
     $PSNativeCommandUseErrorActionPreference = $false
     try {
@@ -158,7 +161,7 @@ int main(int argc, char **argv) {
   args[k++] = quote_arg(exe);
   args[k++] = "--target=x86_64-pc-windows-msvc";
   for (int i = 1; i < argc; i++) {
-    if (strcmp(argv[i], "-fuse-ld=lld") == 0) continue;
+$skipLld
     args[k++] = quote_arg(argv[i]);
   }
   args[k] = NULL;
@@ -183,7 +186,7 @@ if ($directMsvc) {
             "@`"$ClangBin`" -DIS_CXX `"$wrapSrc`" -o `"$cxxWrap`" >> `"$buildLog`" 2>&1`r`n@if errorlevel 1 exit /b %ERRORLEVEL%"
     }
 }
-Write-Host "build-viewer.ps1: C/C++ driver $ccUse ($(if ($directMsvc) { 'MSVC-target LLVM, lld-link' } else { 'MSVC-target wrapper, link.exe' }))"
+Write-Host "build-viewer.ps1: C/C++ driver $ccUse ($(if ($directMsvc) { 'MSVC-target LLVM, lld-link' } elseif ($hasLldLink) { 'MSVC-target wrapper, lld-link' } else { 'MSVC-target wrapper, link.exe' }))"
 
 $exeOut = Join-Path $outDir "ScreenReplayViewer.exe"
 $cmdFile = Join-Path $outDir "build-viewer-$Configuration.cmd"
@@ -199,6 +202,7 @@ $shimLines
 @set "CC=$ccUse"
 @set "CXX=$cxxUse"
 @set "PION_WIN_ABI=msvc"
+$icfLine
 $qbeLine
 $rtLine
 @cd /d "$root"

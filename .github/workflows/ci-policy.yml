@@ -14,9 +14,9 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   ci-policy:
-    uses: AFK-surf/pion/.github/workflows/reusable-ci-policy.yml@10885a6af82d5d7419b6044b594b8f5b89429fbd
+    uses: AFK-surf/pion/.github/workflows/reusable-ci-policy.yml@ad7ef8e33706a26537716b6cec6e76bf8cbf8cf0
     with:
-      policy-ref: 10885a6af82d5d7419b6044b594b8f5b89429fbd
+      policy-ref: ad7ef8e33706a26537716b6cec6e76bf8cbf8cf0
       default-branch: main
       max-timeout: 3
       forbid-pr-cache-save: true
