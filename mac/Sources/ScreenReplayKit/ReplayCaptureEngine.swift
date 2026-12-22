@@ -1,3 +1,7 @@
+// Swift embeds the file path length in DispatchQueue.sync escape checks.
+#if !DEBUG
+#sourceLocation(file: "mac/Sources/ScreenReplayKit/ReplayCaptureEngine.swift", line: 4)
+#endif
 import AVFoundation
 import CoreGraphics
 import CoreMedia

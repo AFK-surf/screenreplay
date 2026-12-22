@@ -58,6 +58,8 @@ libs = [
 flags = ["-mwindows"]
 
 [link.macos]
+# Avoid order-dependent Objective-C dispatch stubs in the Apple linker.
+flags = ["-Wl,-objc_stubs_small"]
 c_sources = [
   "native/replay_mac.mm",
   "native/replay_media_mac.mm",

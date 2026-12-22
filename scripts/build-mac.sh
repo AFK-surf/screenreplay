@@ -27,11 +27,14 @@ fi
 
 OUT="$ROOT/out/mac"
 mkdir -p "$OUT"
-SHORT_SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)"
+SHORT_SHA="$(git -C "$ROOT" rev-parse --verify HEAD 2>/dev/null | cut -c1-7 || echo dev)"
 printf '%s\n' "$SHORT_SHA" > "$OUT/build.txt"
 
 # 1-3. Run independent builds in parallel: AppIcon.icns, ScreenReplayViewer (Pion), and Swift Helper/Host
 ICNS="$OUT/AppIcon.icns"
+# Pion hashes headers under the package root, excluding target directories.
+# Keep generated Swift headers out of the concurrent viewer build's inputs.
+swift_paths=(--package-path "$ROOT/mac" --scratch-path "$ROOT/out/target/swift")
 SWIFT_CFG="release"
 if [ "$MODE" = "debug" ]; then
   SWIFT_CFG="debug"
@@ -106,10 +109,15 @@ PID_VIEWER=$!
 
 (
   echo "build-mac.sh: building Swift ScreenReplayHelper & ScreenReplayMac ($MODE)..."
-  swift build -c "$SWIFT_CFG" --package-path "$ROOT/mac"
+  swift_flags=()
+  if [ "$MODE" = release ]; then
+    # Drop absolute object paths before the linker computes the Mach-O UUID.
+    swift_flags=(-Xlinker -S -Xlinker -objc_stubs_small)
+  fi
+  swift build -c "$SWIFT_CFG" "${swift_paths[@]}" ${swift_flags[@]+"${swift_flags[@]}"}
   if [ "$RUN_TESTS" = "1" ]; then
     echo "build-mac.sh: running macOS Swift tests..."
-    swift test -c "$SWIFT_CFG" --disable-testable-imports --package-path "$ROOT/mac"
+    swift test -c "$SWIFT_CFG" --disable-testable-imports "${swift_paths[@]}" ${swift_flags[@]+"${swift_flags[@]}"}
   fi
 ) &
 PID_SWIFT=$!
@@ -120,7 +128,7 @@ wait "$PID_VIEWER" || { echo "build-mac.sh: ScreenReplayViewer build failed" >&2
 wait "$PID_SWIFT"  || { echo "build-mac.sh: Swift build failed" >&2; FAIL=1; }
 [ "$FAIL" -eq 0 ] || exit 1
 
-SWIFT_BIN_DIR="$(swift build -c "$SWIFT_CFG" --package-path "$ROOT/mac" --show-bin-path)"
+SWIFT_BIN_DIR="$(swift build -c "$SWIFT_CFG" "${swift_paths[@]}" --show-bin-path)"
 
 # 4. Assemble ScreenReplay.app with nested ScreenReplay Helper.app
 APP_BUNDLE="$OUT/ScreenReplay.app"
@@ -132,10 +140,19 @@ mkdir -p \
   "$HELPER_BUNDLE/Contents/MacOS" \
   "$HELPER_BUNDLE/Contents/Resources"
 
-# Nested ScreenReplay Helper.app
-cp "$SWIFT_BIN_DIR/ScreenReplayHelper" "$HELPER_BUNDLE/Contents/MacOS/ScreenReplayHelper"
-chmod +x "$HELPER_BUNDLE/Contents/MacOS/ScreenReplayHelper"
-[ "$MODE" = "release" ] && strip -S -x "$HELPER_BUNDLE/Contents/MacOS/ScreenReplayHelper" || true
+# Strip standalone binaries before signing the nested and outer bundles.
+install_binary() {
+  local staged="$OUT/$(basename "$2").staged"
+  cp "$1" "$staged"
+  chmod +x "$staged"
+  if [ "$MODE" = release ]; then
+    strip -S -x "$staged"
+    codesign --remove-signature "$staged"
+    codesign --force --sign - --identifier "$3" --timestamp=none "$staged"
+  fi
+  mv "$staged" "$2"
+}
+install_binary "$SWIFT_BIN_DIR/ScreenReplayHelper" "$HELPER_BUNDLE/Contents/MacOS/ScreenReplayHelper" dev.pengx17.screenreplay.helper
 cp "$ICNS" "$HELPER_BUNDLE/Contents/Resources/AppIcon.icns"
 
 cat > "$HELPER_BUNDLE/Contents/Info.plist" << EOF
@@ -199,14 +216,9 @@ echo "build-mac.sh: signing with identity '$SIGN_ID' ${SIGN_OPTS[*]+"${SIGN_OPTS
 codesign --force --sign "$SIGN_ID" ${SIGN_OPTS[@]+"${SIGN_OPTS[@]}"} --timestamp=none "$HELPER_BUNDLE"
 
 # Outer ScreenReplay.app
-cp "$SWIFT_BIN_DIR/ScreenReplayMac" "$APP_BUNDLE/Contents/MacOS/ScreenReplay"
-cp "$OUT/ScreenReplayViewer" "$APP_BUNDLE/Contents/MacOS/ScreenReplayViewer"
+install_binary "$SWIFT_BIN_DIR/ScreenReplayMac" "$APP_BUNDLE/Contents/MacOS/ScreenReplay" dev.pengx17.screenreplay
+install_binary "$OUT/ScreenReplayViewer" "$APP_BUNDLE/Contents/MacOS/ScreenReplayViewer" dev.pengx17.screenreplay.viewer
 cp "$OUT/build.txt" "$APP_BUNDLE/Contents/Resources/build.txt"
-chmod +x "$APP_BUNDLE/Contents/MacOS/ScreenReplay" "$APP_BUNDLE/Contents/MacOS/ScreenReplayViewer"
-if [ "$MODE" = "release" ]; then
-  strip -S -x "$APP_BUNDLE/Contents/MacOS/ScreenReplay" || true
-  strip -S -x "$APP_BUNDLE/Contents/MacOS/ScreenReplayViewer" || true
-fi
 cp "$ICNS" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 [ -f "$ROOT/config/analytics.json" ] && cp "$ROOT/config/analytics.json" "$APP_BUNDLE/Contents/Resources/config/analytics.json"
 
@@ -252,7 +264,21 @@ codesign --force --sign "$SIGN_ID" ${SIGN_OPTS[@]+"${SIGN_OPTS[@]}"} --timestamp
 
 ZIP="$OUT/ScreenReplay-mac.zip"
 rm -f "$ZIP"
-(cd "$OUT" && ditto -c -k --sequesterRsrc --keepParent "ScreenReplay.app" "$(basename "$ZIP")")
+# Archive only signed payload files, in a fixed order with ZIP epoch timestamps.
+python3 - "$APP_BUNDLE" "$ZIP" <<'PY'
+from pathlib import Path
+import sys
+import zipfile
+
+app = Path(sys.argv[1])
+with zipfile.ZipFile(sys.argv[2], "w") as archive:
+    for path in sorted(app.rglob("*")):
+        if path.is_file():
+            entry = zipfile.ZipInfo(path.relative_to(app.parent).as_posix())
+            entry.create_system = 3
+            entry.external_attr = (0o100755 if path.stat().st_mode & 0o111 else 0o100644) << 16
+            archive.writestr(entry, path.read_bytes(), zipfile.ZIP_DEFLATED)
+PY
 
 echo "build-mac.sh: built $APP_BUNDLE and $ZIP"
 ls -lh "$APP_BUNDLE/Contents/MacOS" "$HELPER_BUNDLE/Contents/MacOS" "$ZIP"

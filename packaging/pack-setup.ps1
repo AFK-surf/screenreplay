@@ -20,7 +20,7 @@ if (-not $Stage) {
     throw "ScreenReplayViewer.exe not found at $viewerExe (run scripts\build.ps1 first)"
   }
   Copy-Item $viewerExe $Stage
-  $git = (git -C $repo rev-parse --short HEAD).Trim()
+  $git = (git -C $repo rev-parse --verify HEAD).Trim().Substring(0, 7)
   Set-Content -Path "$Stage\build.txt" -Value "$Version $git" -Encoding ascii
 }
 $Stage = [IO.Path]::GetFullPath($Stage)

@@ -226,7 +226,7 @@ if (($Test -or $TestOnly) -and (Test-Path $buildLog)) {
     Select-String -Path $buildLog -Pattern '^(test |test result:)' | ForEach-Object { Write-Host $_.Line }
 }
 if (-not $TestOnly) {
-    git -C $root rev-parse --short HEAD 2>$null | Set-Content -Encoding ASCII (Join-Path $outDir "build.txt")
+    git -C $root rev-parse --verify HEAD 2>$null | ForEach-Object { $_.Substring(0, 7) } | Set-Content -Encoding ASCII (Join-Path $outDir "build.txt")
     $size = (Get-Item $exeOut).Length
     Write-Host "build-viewer.ps1: $exeOut ($size bytes)"
 }

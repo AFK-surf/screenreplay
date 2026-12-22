@@ -303,7 +303,7 @@ jobs:
           $ver = (Select-String -Path screenreplay\src\about.pion -Pattern '^let app_version : String = "([^"]+)"').Matches[0].Groups[1].Value
           $stage = "screenreplay\out-setup-stage\stage"
           Copy-Item "screenreplay\out\ScreenReplayViewer.exe" $stage -Force
-          $git = (git -C screenreplay rev-parse --short HEAD).Trim()
+          $git = (git -C screenreplay rev-parse --verify HEAD).Trim().Substring(0, 7)
           Set-Content -Path "$stage\build.txt" -Value "$ver $git" -Encoding ascii
           $setup = .\screenreplay\packaging\pack-setup.ps1 -Version $ver -Stage $stage | Select-Object -Last 1
           "$($setup.Name): $($setup.Length) bytes, sha256 $((Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower())"
