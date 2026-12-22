@@ -7,10 +7,12 @@ license = "GPL-3.0-only"
 codec = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/codec" }
 collections = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/collections" }
 dmath = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/dmath" }
+gif = { git = "https://github.com/AFK-surf/pion-packages.git", rev = "434b2170b2133ec9eefa9d2ed572079500c82a22", subdir = "packages/gif" }
 headless = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/headless" }
 host = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/host" }
 hostapi = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/hostapi" }
 icons = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/icons" }
+image_resize = { git = "https://github.com/AFK-surf/pion-packages.git", rev = "434b2170b2133ec9eefa9d2ed572079500c82a22", subdir = "packages/image_resize" }
 kit = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/kit" }
 lg = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/lg" }
 motion = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/motion" }
@@ -22,6 +24,11 @@ utf16 = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356b
 view = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/view" }
 fs = { std = true }
 os = { std = true }
+
+[targets]
+"src/gif_decode.pion" = ["unix"]
+"src/gif_decode_test.pion" = ["unix"]
+"src/gif_wic.pion" = ["windows"]
 
 [link.windows]
 c_sources = [
@@ -64,7 +71,6 @@ c_sources = [
   "native/replay_mac.mm",
   "native/replay_media_mac.mm",
   "native/replay_export_mac.mm",
-  "native/replay_gif_mac.mm",
   "native/replay_index_mac.mm",
   "native/replay_play_mac.mm",
 ]
@@ -82,5 +88,4 @@ frameworks = [
   "ImageIO",
   "Metal",
   "UniformTypeIdentifiers",
-  "Accelerate",
 ]

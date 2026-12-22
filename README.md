@@ -53,7 +53,8 @@ All recordings, thumbnails, and window indexes stay on your PC (`%LOCALAPPDATA%\
 - **`src/` + `native/`** (`ScreenReplayViewer.exe`, Pion + C/C++/ObjC++ on `invar`):
   - Retained-mode native UI built on `invar`'s `view::View` tree and Direct3D 11 / Metal renderer (`WDA_EXCLUDEFROMCAPTURE` enabled by default so reviewing past footage does not record the viewer itself).
   - Demuxes MP4 segments directly (`src/mp4.pion`, `src/sps.pion`) and decodes frames on the GPU via Media Foundation's D3D11VA hardware decoder into an NV12 `ID3D11Texture2D` pool, converted to BGRA on the GPU and presented through `invar`'s `ui::Stream` (`src/native_player.pion`, `native/replay_play.cpp`) synchronized against `XAudio2` output latency.
-  - Background keyframe thumbnailer (`native/replay_index.cpp`), lossless MP4 remuxer, GPU window/region cropper (`native/replay_export.cpp`), and GIF encoder (`native/replay_gif.cpp`).
+  - Background keyframe thumbnailer (`native/replay_index.cpp`), lossless MP4 remuxer, and GPU window/region cropper and GIF encoder (`native/replay_export.cpp`).
+  - Saved GIFs are decoded frame by frame: on macOS in Pion (`src/gif_decode.pion`, on the `gif` package, 0.3.3), on Windows by WIC for now (`native/replay_gif.cpp`).
 
 ## Windows build
 

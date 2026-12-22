@@ -477,7 +477,7 @@ fn Deck::hand(self : Deck, t : Mp4Track, k : Int, show? : Bool) -> Double {
   let ts = (((self.start)(self.seg) + sample_ms(t, k)) * 1000.0).round()
   if t.codec == "gif" {
     if show {
-      self.stream().jpeg(rp_gif_frame(cstr(self.path), k, 0), ts)
+      self.stream().jpeg(gif_frame(self.path, k, 0), ts)
       self.shown_path = self.path
       self.shown_k = k
     }

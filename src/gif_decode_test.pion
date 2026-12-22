@@ -1,0 +1,79 @@
+test "one GIF is open at a time, until it is closed" (w : World) {
+  let path = test_gif_file(w, "sr-gif-open.gif", test_gif(32, 24, 3))
+  let other = test_gif_file(w, "sr-gif-open-other.gif", test_gif(16, 12, 3))
+  gif_check(gif_tracks(path).length() == 1 && gif_playing.v.is_none(), "reading the times opens nothing")
+  gif_check(gif_frame(other, 2, 0).length() > 0 && gif_frame(path, 2, 0).length() > 0, "both are shown")
+  gif_close(other)
+  gif_check(gif_playing.v is Some(g) && g.path == path, "closing the other GIF leaves this one open")
+  gif_check(gif_frame(path + ".missing", 0, 0).length() == 0 && gif_playing.v.is_none(), "a file that cannot be opened leaves none open")
+  gif_check(gif_frame(path, 0, 0).length() > 0 && gif_playing.v is Some(_), "opened again")
+  gif_close(path)
+  gif_check(gif_playing.v.is_none(), "closed")
+  gif_lengths.remove(path) |> ignore
+  fs_remove_if_exists(w, other) |> ignore
+  fs_remove_if_exists(w, path) |> ignore
+}
+
+test "a GIF cut anywhere keeps its whole frames" (w : World) {
+  let n = 12
+  let data = test_gif(24, 20, n)
+  let path = test_gif_file(w, "sr-gif-cut.gif", data)
+  let want = all_gif_frames(path, n)
+  let mut most = 0
+  for size in 0..<data.length() {
+    let part = Bytes::new(size)
+    data.blit_to(part, 0, 0, size)
+    gif_check(fs_write_atomic_bytes(path, part).is_ok(), "write the cut file")
+    let tracks = gif_tracks(path)
+    let got = if tracks.is_empty() { 0 } else { tracks[0].samples.length() }
+    gif_check(tracks.is_empty() || got > 0, "a track without frames, cut at " + size.to_string())
+    gif_check(got >= most, "fewer frames in a longer file, at " + size.to_string())
+    most = got
+    for k in 0..<got {
+      gif_check(bytes_same(gif_frame(path, k, 0), want[k]), "frame " + k.to_string() + " cut at " + size.to_string())
+    }
+    gif_check(gif_frame(path, got, 0).length() == 0, "a frame past the cut at " + size.to_string())
+    gif_close(path)
+  }
+  gif_check(most == n, "all frames without the trailer")
+  gif_lengths.remove(path) |> ignore
+  fs_remove_if_exists(w, path) |> ignore
+}
+
+test "a damaged GIF never shows a wrong size, and frames before the damage stay" (w : World) {
+  let n = 8
+  let data = test_gif(24, 20, n)
+  let path = test_gif_file(w, "sr-gif-bad.gif", data)
+  let want = all_gif_frames(path, n)
+  // the pixels of the last frame: its image separator, then 9 bytes of place and the code size
+  let mut last = data.length() - 1
+  while !(data[last] == b',' && data[last + 5].to_int() == 4 && data[last + 7].to_int() == 4 && data[last + 10].to_int() <= 8) {
+    last = last - 1
+  }
+  let broken = Bytes::new(data.length())
+  data.blit_to(broken, 0, 0, data.length())
+  for i in (last + 12)..<(last + 12 + data[last + 11].to_int()) { broken[i] = (255).to_byte() }
+  gif_check(fs_write_atomic_bytes(path, broken).is_ok(), "write the broken file")
+  gif_check(gif_frame(path, n - 1, 0).length() == 0, "the broken frame shows nothing")
+  for k in 0..<(n - 1) {
+    gif_check(bytes_same(gif_frame(path, k, 0), want[k]), "frame " + k.to_string() + " before the broken one")
+  }
+  gif_close(path)
+  // any one byte changed: nothing, or a picture of the size the file says
+  for i in 0..<data.length() {
+    let bad = Bytes::new(data.length())
+    data.blit_to(bad, 0, 0, data.length())
+    bad[i] = (data[i].to_int() ^ 0x55).to_byte()
+    gif_check(fs_write_atomic_bytes(path, bad).is_ok(), "write the damaged file")
+    match gif_index(path) {
+      Some(index) => {
+        let b = gif_frame(path, index.frames.length() - 1, 0)
+        gif_check(b.length() == 0 || b.length() == 54 + index.width * index.height * 4, "damaged at " + i.to_string())
+      }
+      None => gif_check(gif_frame(path, 0, 0).length() == 0, "unreadable, damaged at " + i.to_string())
+    }
+    gif_close(path)
+  }
+  fs_remove_if_exists(w, path) |> ignore
+  gif_check(gif_tracks(path).is_empty() && gif_frame(path, 0, 0).length() == 0, "no such file")
+}

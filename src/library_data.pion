@@ -210,7 +210,7 @@ fn close_clip_player() -> Unit {
   let was = clip_playing.untracked()
   if was != "" {
     rp_idx_drop(cstr(was))
-    rp_gif_drop(cstr(was))
+    gif_close(was)
   }
   clip_playing.set("")}
 
