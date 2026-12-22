@@ -1,22 +1,18 @@
 import "ui"
 
+// GIFs are read by gif_decode.pion, on Windows by gif_wic.pion: gif_info, gif_frame and gif_close.
+
 fn is_gif_path(path : String) -> Bool {
   path.ends_with(".gif")}
 
 // Represent GIF frames as a 1000 Hz Mp4Track (sample.at holds frame index, not byte offset).
 fn gif_tracks(path : String) -> Array[Mp4Track] {
-  let info = text_of(rp_gif_info(cstr(path)))
-  let parts = info.split(" ")
-  guard parts.length() >= 3 else { return [] }
-  let num = fn(s : String) { digits(s, 0, s.length()).unwrap_or(0) }
-  let w = num(parts[0])
-  let h = num(parts[1])
+  guard gif_info(path) is Some((w, h, delays)) else { return [] }
   let samples = []
   let mut t = 0L
-  for i in 2..<parts.length() {
-    let k = i - 2
+  for k in 0..<delays.length() {
     samples.push(Mp4Sample::{ pts: t, dts: t, at: k.to_double(), size: 0, key: true })
-    t = t + num(parts[i]).to_int64()
+    t = t + delays[k].to_int64()
   }
   gif_lengths.set(path, t.to_double())
   [
@@ -40,7 +36,7 @@ fn gif_frame_key(path : String, at : Double) -> String {
   let k = imax(0, sample_at(t, (at / 1000.0).floor() * 1000.0 + 0.5))
   let key = "gx:\{path}|\{clip_modified.v}:\{k}"
   if !ui::image_bytes_for(key).is_some() {
-    let bmp = rp_gif_frame(cstr(path), k, 320)
+    let bmp = gif_frame(path, k, 320)
     if bmp.length() == 0 {
       return ""
     }

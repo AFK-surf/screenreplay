@@ -18,7 +18,6 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
-#import <Accelerate/Accelerate.h>
 
 #include "rp_buf.h"
 

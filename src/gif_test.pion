@@ -1,0 +1,148 @@
+import "fs"
+import "gif"
+
+fn gif_check(ok : Bool, msg : String) -> Unit {
+  if !ok { panic(msg) }
+}
+
+fn bytes_same(a : Bytes, b : Bytes) -> Bool {
+  if a.length() != b.length() { return false }
+  for i in 0..<a.length() {
+    if a[i] != b[i] { return false }
+  }
+  true
+}
+
+// `n` frames over a w x h canvas: a full first one with a clear bottom row, then 4 x 4 patches with every disposal,
+// each with one clear pixel.
+fn test_gif(w : Int, h : Int, n : Int) -> Bytes {
+  let table = Bytes::new(24)
+  for i in 0..<24 { table[i] = ((i * 37 + 40) & 255).to_byte() }
+  let frames : Array[gif::IndexedFrame] = []
+  for k in 0..<n {
+    let first = k == 0
+    let fw = if first { w } else { 4 }
+    let fh = if first { h } else { 4 }
+    let px = Bytes::new(fw * fh)
+    for i in 0..<px.length() {
+      let clear = if first { i >= fw * (fh - 1) } else { i == 5 }
+      px[i] = (if clear { 7 } else if first { 0 } else { 1 + k % 6 }).to_byte()
+    }
+    let disposal = if k % 3 == 1 {
+      gif::DisposalMethod::RestoreToBackground
+    } else if k % 3 == 2 {
+      gif::DisposalMethod::RestoreToPrevious
+    } else {
+      gif::DisposalMethod::DoNotDispose
+    }
+    frames.push(gif::IndexedFrame::{
+      left: if first { 0 } else { k * 5 % (w - 4) },
+      top: if first { 0 } else { k * 3 % (h - 4) },
+      width: fw,
+      height: fh,
+      delay_cs: k % 4,
+      disposal,
+      transparent_index: Some(7),
+      local_color_table: Bytes::new(0).to_imm(),
+      indices: px.to_imm(),
+    })
+  }
+  let options = gif::EncodeOptions::{
+    width: w,
+    height: h,
+    global_color_table: table.to_imm(),
+    background_color_index: 0,
+    loop_count: gif::LoopCount::Infinite,
+  }
+  match gif::encode(options, frames) {
+    Ok(b) => b
+    Err(e) => panic("the test GIF: " + e.to_string())
+  }
+}
+
+fn test_gif_file(w : World, name : String, data : Bytes) -> String {
+  // a name of its own, for tests of another checkout run at the same time
+  let path = pjoin(fs::temp_dir(w), clock_monotonic_us().to_string() + "-" + name)
+  gif_check(fs_write_atomic_bytes(path, data).is_ok(), "write " + path)
+  path
+}
+
+fn all_gif_frames(path : String, n : Int) -> Array[Bytes] {
+  let out = []
+  for k in 0..<n { out.push(gif_frame(path, k, 0)) }
+  gif_close(path)
+  out
+}
+
+test "a GIF's track has its frames, and times as browsers show them" (w : World) {
+  let path = test_gif_file(w, "sr-gif-track.gif", test_gif(32, 24, 6))
+  let tracks = gif_tracks(path)
+  gif_check(tracks.length() == 1, "one track")
+  let t = tracks[0]
+  gif_check(t.width == 32 && t.height == 24 && t.samples.length() == 6, "size and frames")
+  // 0 and 1 hundredths are shown for 100 ms
+  let at = [0L, 100L, 200L, 220L, 250L, 350L]
+  for k in 0..<6 {
+    gif_check(t.samples[k].pts == at[k] && t.samples[k].at == k.to_double(), "time of frame " + k.to_string())
+  }
+  gif_check(gif_lengths.get(path).unwrap_or(0.0) == 450.0, "whole length")
+  gif_lengths.remove(path) |> ignore
+  gif_close(path)
+  fs_remove_if_exists(w, path) |> ignore
+}
+
+test "a GIF frame is an opaque top-down BMP, black where clear" (w : World) {
+  let path = test_gif_file(w, "sr-gif-bmp.gif", test_gif(32, 24, 1))
+  let b = gif_frame(path, 0, 0)
+  gif_check(b.length() == 54 + 32 * 24 * 4 && b[0] == b'B' && b[1] == b'M', "BMP")
+  gif_check(b[10].to_int() == 54 && b[18].to_int() == 32 && b[22].to_int() == 256 - 24 && b[25].to_int() == 255, "header")
+  gif_check(b[28].to_int() == 32, "32 bits")
+  // color 0 of the table is 40, 77, 114, stored as BGRA
+  gif_check(b[54].to_int() == 114 && b[55].to_int() == 77 && b[56].to_int() == 40 && b[57].to_int() == 255, "first pixel")
+  let last = b.length() - 4
+  gif_check(b[last].to_int() == 0 && b[last + 2].to_int() == 0 && b[last + 3].to_int() == 255, "clear pixel")
+  gif_check(gif_frame(path, 0 - 1, 0).length() == 0 && gif_frame(path, 1, 0).length() == 0, "no such frame")
+  gif_close(path)
+  fs_remove_if_exists(w, path) |> ignore
+}
+
+test "a GIF shows the same frame wherever it is sought from" (w : World) {
+  let n = 90
+  let path = test_gif_file(w, "sr-gif-seek.gif", test_gif(48, 40, n))
+  let want = all_gif_frames(path, n)
+  for k in 1..<n {
+    gif_check(want[k].length() == 54 + 48 * 40 * 4 && !bytes_same(want[k], want[k - 1]), "frame " + k.to_string())
+  }
+  let mut k = n - 1
+  while k >= 0 {
+    gif_check(bytes_same(gif_frame(path, k, 0), want[k]), "stepping back to " + k.to_string())
+    k = k - 1
+  }
+  let mut s = 7
+  for _ in 0..<200 {
+    s = (s * 1103 + 12347) % 1000003
+    gif_check(bytes_same(gif_frame(path, s % n, 0), want[s % n]), "jumping to " + (s % n).to_string())
+  }
+  // another GIF opened in between (its hover thumbnail)
+  let other = test_gif_file(w, "sr-gif-seek-other.gif", test_gif(16, 12, 3))
+  gif_check(gif_frame(other, 2, 0).length() == 54 + 16 * 12 * 4, "the other GIF")
+  gif_check(bytes_same(gif_frame(path, 50, 0), want[50]), "back from the other GIF")
+  gif_close(other)
+  gif_check(gif_frame(path + ".missing", 0, 0).length() == 0, "no such file")
+  gif_close(path)
+  fs_remove_if_exists(w, other) |> ignore
+  fs_remove_if_exists(w, path) |> ignore
+}
+
+test "a GIF thumbnail is 320 wide, and a closed GIF can be deleted" (w : World) {
+  let path = test_gif_file(w, "sr-gif-thumb.gif", test_gif(640, 361, 2))
+  let b = gif_frame(path, 0, 320)
+  // 361 halved and rounded up
+  gif_check(b.length() == 54 + 320 * 181 * 4 && b[22].to_int() == 256 - 181, "size")
+  let mid = 54 + (90 * 320 + 160) * 4
+  gif_check(b[mid].to_int() == 114 && b[mid + 1].to_int() == 77 && b[mid + 2].to_int() == 40, "color")
+  for i in 0..<(320 * 181) { gif_check(b[57 + i * 4].to_int() == 255, "opaque") }
+  gif_check(gif_frame(path, 0, 800).length() == 54 + 640 * 361 * 4, "never enlarged")
+  gif_close(path)
+  gif_check(fs_remove_if_exists(w, path).is_ok() && fs_mmap_ro(path).is_err(), "deleted")
+}

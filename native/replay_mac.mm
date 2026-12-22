@@ -12,7 +12,6 @@ __asm__(".linker_option \"-framework\", \"Cocoa\"");
 __asm__(".linker_option \"-framework\", \"Metal\"");
 __asm__(".linker_option \"-framework\", \"ImageIO\"");
 __asm__(".linker_option \"-framework\", \"CoreGraphics\"");
-__asm__(".linker_option \"-framework\", \"Accelerate\"");
 
 namespace {
 
