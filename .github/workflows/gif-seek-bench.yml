@@ -12,10 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {gif: gamelong, plans: 'back7 back17'}
-          - {gif: gamelong, plans: 'back40 random play'}
-          - {gif: game4, plans: 'back7 back17 back40 play'}
-          - {gif: desktop, plans: 'back7 back17 back40 play'}
+          - {gif: gamelong, plans: 'cold_end back17'}
+          - {gif: game4, plans: 'cold_end back17'}
+          - {gif: desktop, plans: 'cold_end back17'}
     env:
       PLANS: ${{ matrix.plans }}
     steps:

@@ -25,13 +25,19 @@ fn plan(name : String, n : Int) -> Array[Int] {
   out
 }
 
+fn count(path : String) -> Int {
+  match gif_index(path) { Some(index) => index.frames.length(), None => 0 }
+}
+
 fn run(world : World, args : Array[String]) -> Result[Unit, String] {
   let path = args[2]
   let name = args[3]
   let t0 = clock_monotonic_us()
-  guard gif_index(path) is Some(index) else { return Err("no frames") }
-  let n = index.frames.length()
+  // the scan keeps no copy of the file, as in the app's gif_tracks
+  let n = count(path)
+  if n == 0 { return Err("no frames") }
   if name == "info" {
+    guard gif_index(path) is Some(index) else { return Err("no frames") }
     let s = StringBuilder::new()
     s.write_string(index.width.to_string() + " " + index.height.to_string())
     for f in index.frames { s.write_string(" " + ((if f.delay_cs < 2 { 10 } else { f.delay_cs }) * 10).to_string()) }
