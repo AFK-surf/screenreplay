@@ -6,7 +6,7 @@ import ctypes
 class PMC(ctypes.Structure): _fields_=[("cb",ctypes.c_uint32),("pf",ctypes.c_uint32)]+[(f"s{i}",ctypes.c_size_t) for i in range(8)]
 def peak(q):
     m=PMC(); m.cb=ctypes.sizeof(m); f=ctypes.windll.psapi.GetProcessMemoryInfo; f.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_uint32]
-    return m.s0 if f(int(q._handle),ctypes.byref(m),m.cb) else 0
+    return (m.s0,m.s7) if f(int(q._handle),ctypes.byref(m),m.cb) else (0,0)
 P=os.environ["PLANS"].split() if os.environ.get("PLANS") else ["play","cold_end","step_back","drag_back","drag_fwd","random","hover_play","thumbs"]
 I={"old":["bin/old"+X,"-"],"new":["bin/new"+X,"-"]}
 def run(i,g,p,all=False):
@@ -14,12 +14,15 @@ def run(i,g,p,all=False):
         q=subprocess.Popen(I[i]+[g,p]+(["all"] if all else []),stdout=subprocess.PIPE,stderr=e)
         h=hashlib.sha256()
         for c in iter(lambda:q.stdout.read(1<<20),b""): h.update(c)
-        if WIN: st=q.wait(); rss=peak(q)
+        if WIN: st=q.wait(); rss,priv=peak(q)
         else:
-            _,st,ru=os.wait4(q.pid,0); q.returncode=st; rss=ru.ru_maxrss*(1 if sys.platform=="darwin" else 1024)
+            _,st,ru=os.wait4(q.pid,0); q.returncode=st; rss=ru.ru_maxrss*(1 if sys.platform=="darwin" else 1024); priv=0
         e.seek(0); t=e.read().decode()
         if st: raise SystemExit(f"{i} {g} {p}: {t}")
-    v=t.split(); return h.hexdigest(),[int(x)/1000 for x in v[2:]],int(v[1])/1000,rss
+    if sys.platform=="darwin" and not all and p in ("cold_end","back17"):
+        o=subprocess.run(["/usr/bin/time","-l"]+I[i]+[g,p],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True).stderr
+        priv=int([l for l in o.splitlines() if "peak memory footprint" in l][0].split()[0])
+    v=t.split(); return h.hexdigest(),[int(x)/1000 for x in v[2:]],int(v[1])/1000,rss,priv
 res={}
 for g in gifs:
     n=os.path.basename(g); res[n]={"sha256":hashlib.sha256(open(g,"rb").read()).hexdigest()}

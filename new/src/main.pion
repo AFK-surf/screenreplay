@@ -13,6 +13,11 @@ fn plan(name : String, n : Int) -> Array[Int] {
   if name == "step_back" { for i in 1..=10 { out.push(n - 1 - i) } }
   if name == "drag_back" { let mut k = n - 6; while k >= 0 { out.push(k); k = k - 25 } }
   if name == "drag_fwd" { let mut k = 0; while k < n { out.push(k); k = k + 25 } }
+  if name == "back7" || name == "back17" || name == "back40" {
+    let d = if name == "back7" { 7 } else if name == "back17" { 17 } else { 40 }
+    let mut k = n - 6
+    while k >= 0 && out.length() < 45 { out.push(k); k = k - d }
+  }
   let mut s = 12345
   if name == "random" { for _ in 0..<12 { s = (s * 1103 + 12347) % 1000003; out.push(s % n) } }
   if name == "thumbs" { let mut k = 0; while k < n { out.push(k); k = k + 25 } }

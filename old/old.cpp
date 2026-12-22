@@ -28,6 +28,7 @@ int main(int c, char **a) {
   if (name == "drag_back") for (int k = n - 6; k >= 0; k -= 25) v.push_back(k);
   if (name == "drag_fwd") for (int k = 0; k < n; k += 25) v.push_back(k);
   if (name == "thumbs") for (int k = 0; k < n; k += 25) v.push_back(k);
+  if (name == "back7" || name == "back17" || name == "back40") { int d = atoi(name.c_str() + 4); for (int k = n - 6; k >= 0 && v.size() < 45; k -= d) v.push_back(k); }
   if (name == "random") for (int i = 0; i < 12; i++) v.push_back((int)(r() % n));
   if (name == "hover_play") for (int i = 0; i < 6; i++) { v.push_back(n / 2 + i); v.push_back((int)(r() % (n / 14)) * 14); }
   rp_buf_t last = nullptr;
