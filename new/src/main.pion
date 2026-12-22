@@ -1,0 +1,65 @@
+import "os"
+import "gif"
+
+// Stands in for signals::Ref
+struct Slot { mut v : Option[OpenGif] }
+let gif_playing : Slot = Slot::{ v: None }
+fn imax(a : Int, b : Int) -> Int { if a > b { a } else { b } }
+
+fn plan(name : String, n : Int) -> Array[Int] {
+  let out : Array[Int] = []
+  if name == "play" { for k in 0..<n { out.push(k) } }
+  if name == "cold_end" { out.push(n - 1) }
+  if name == "step_back" { for i in 1..=10 { out.push(n - 1 - i) } }
+  if name == "drag_back" { let mut k = n - 6; while k >= 0 { out.push(k); k = k - 25 } }
+  if name == "drag_fwd" { let mut k = 0; while k < n { out.push(k); k = k + 25 } }
+  let mut s = 12345
+  if name == "random" { for _ in 0..<12 { s = (s * 1103 + 12347) % 1000003; out.push(s % n) } }
+  if name == "thumbs" { let mut k = 0; while k < n { out.push(k); k = k + 25 } }
+  if name == "hover_play" { for i in 0..<6 { out.push(n / 2 + i); s = (s * 1103 + 12347) % 1000003; out.push(s % (n / 14) * 14) } }
+  out
+}
+
+fn run(world : World, args : Array[String]) -> Result[Unit, String] {
+  let path = args[2]
+  let name = args[3]
+  let t0 = clock_monotonic_us()
+  guard gif_index(path) is Some(index) else { return Err("no frames") }
+  let n = index.frames.length()
+  if name == "info" {
+    let s = StringBuilder::new()
+    s.write_string(index.width.to_string() + " " + index.height.to_string())
+    for f in index.frames { s.write_string(" " + ((if f.delay_cs < 2 { 10 } else { f.delay_cs }) * 10).to_string()) }
+    s.write_string("\n")
+    return stdout_bytes(world, s.to_string().to_bytes())
+  }
+  let lat = StringBuilder::new()
+  lat.write_string("open " + (clock_monotonic_us() - t0).to_string())
+  if name != "play" && name != "cold_end" && name != "thumbs" {
+    for k in 0..<n { gif_frame(path, k, 0) |> ignore }
+  }
+  let mut last = Bytes::new(0)
+  for k in plan(name, n) {
+    let t = clock_monotonic_us()
+    last = gif_frame(path, k, if name == "thumbs" { 320 } else { 0 })
+    lat.write_string(" " + (clock_monotonic_us() - t).to_string())
+    if args.length() > 4 { stdout_bytes(world, last)? }
+  }
+  if args.length() <= 4 { stdout_bytes(world, last)? }
+  io_eprintln(world, lat.to_string())
+  Ok(())
+}
+
+pub fn main(world : World) -> Unit {
+  match run(world, world_args(world)) {
+    Ok(_) => ()
+    Err(e) => { io_eprintln(world, e); panic("failed") }
+  }
+}
+
+fn stdout_bytes(world : World, bytes : Bytes) -> Result[Unit, String] {
+  match os::stdout_write(world, bytes) {
+    Ok(()) => Ok(())
+    Err(_) => Err("stdout write failed")
+  }
+}

@@ -1,0 +1,415 @@
+pub enum FilterType {
+  Nearest
+  Triangle
+  CatmullRom
+  Mitchell
+  Lanczos3
+  Gaussian
+}
+
+pub val struct ResizeLimits {
+  pub max_pixels : Int
+  pub max_working_bytes : Int
+}
+
+pub fn ResizeLimits::default() -> ResizeLimits {
+  ResizeLimits::{ max_pixels: 16777216, max_working_bytes: 268435456 }
+}
+
+pub enum ResizeError {
+  InvalidDimensions
+  InvalidBuffer
+  LimitExceeded
+}
+
+#into
+pub fn ResizeError::to_string(self : ResizeError) -> String {
+  match self {
+    InvalidDimensions => "image dimensions must be positive"
+    InvalidBuffer => "RGBA buffer length does not match image dimensions"
+    LimitExceeded => "image resize limit exceeded"
+  }
+}
+
+pub fn resize_rgba(src : Bytes, src_w : Int, src_h : Int, dst_w : Int, dst_h : Int, filter : FilterType) -> Result[Bytes, ResizeError] {
+  resize_rgba_with_limits(src, src_w, src_h, dst_w, dst_h, filter, true, ResizeLimits::default())
+}
+
+pub fn resize_rgba_straight(src : Bytes, src_w : Int, src_h : Int, dst_w : Int, dst_h : Int, filter : FilterType) -> Result[Bytes, ResizeError] {
+  resize_rgba_with_limits(src, src_w, src_h, dst_w, dst_h, filter, false, ResizeLimits::default())
+}
+
+///| Resize straight RGBA8 input. When enabled, RGB is weighted by alpha before
+///| filtering and divided by the filtered alpha before quantization.
+pub fn resize_rgba_with_limits(
+  src : Bytes,
+  src_w : Int,
+  src_h : Int,
+  dst_w : Int,
+  dst_h : Int,
+  filter : FilterType,
+  premultiply_alpha : Bool,
+  limits : ResizeLimits,
+) -> Result[Bytes, ResizeError] {
+  if src_w <= 0 || src_h <= 0 || dst_w <= 0 || dst_h <= 0 {
+    return Err(ResizeError::InvalidDimensions)
+  }
+  let source = src_w.to_int64() * src_h.to_int64()
+  let target = dst_w.to_int64() * dst_h.to_int64()
+  let max_pixels = limits.max_pixels.to_int64().min(536870911L)
+  if source > max_pixels || target > max_pixels {
+    return Err(ResizeError::LimitExceeded)
+  }
+  if source.to_int() * 4 != src.length() {
+    return Err(ResizeError::InvalidBuffer)
+  }
+  let result_size = target.to_int() * 4
+  if result_size > limits.max_working_bytes {
+    return Err(ResizeError::LimitExceeded)
+  }
+  if src_w == dst_w && src_h == dst_h {
+    let out = Bytes::new(result_size)
+    src.blit_to(out, 0, 0, result_size)
+    return Ok(out)
+  }
+  match filter {
+    Nearest => return Ok(nearest(src, src_w, src_h, dst_w, dst_h, result_size, !premultiply_alpha))
+    _ => ()
+  }
+
+  // A highly asymmetric resize can cost more than either endpoint. Bound the
+  // vertical pass separately even though it only keeps one intermediate row.
+  let vertical_pixels = src_w.to_int64() * dst_h.to_int64()
+  if vertical_pixels > max_pixels {
+    return Err(ResizeError::LimitExceeded)
+  }
+  let radius = support(filter)
+  let span_bytes = (dst_w.to_int64() + dst_h.to_int64()) * 12L
+  let fixed_bytes = src_w.to_int64() * 16L + result_size.to_int64() + span_bytes
+  let budget = limits.max_working_bytes.to_int64()
+  if fixed_bytes > budget {
+    return Err(ResizeError::LimitExceeded)
+  }
+  let x_plan = plan_axis(src_w, dst_w, radius, !premultiply_alpha)?
+  let y_plan = plan_axis(src_h, dst_h, radius, !premultiply_alpha)?
+  let required = fixed_bytes + (x_plan.count.to_int64() + y_plan.count.to_int64()) * 4L
+  if required > budget {
+    return Err(ResizeError::LimitExceeded)
+  }
+  let horizontal = weights(x_plan, filter)
+  let vertical = weights(y_plan, filter)
+  let row = Array::make(src_w * 4, 0.0f)
+  let out = Bytes::new(result_size)
+  if !premultiply_alpha && src_w >= 16 {
+    let mut depth = 0
+    for span in vertical.spans { depth = depth.max(span.count) }
+    // Cache only live source rows. Fall back to the single-row algorithm
+    // for tight budgets or very large minification footprints.
+    let extra = depth.to_int64() * src_w.to_int64() * 16L
+    if extra <= budget - required && extra <= 1048576L {
+      straight_rows(src, row, vertical, horizontal, out, dst_w, depth)
+      return Ok(out)
+    }
+  }
+  for y in 0..<dst_h {
+    sample_row(src, src_w, vertical, y, premultiply_alpha, row)
+    write_row(row, horizontal, out, y * dst_w * 4, dst_w, premultiply_alpha)
+  }
+  Ok(out)
+}
+
+fn nearest(src : Bytes, sw : Int, sh : Int, dw : Int, dh : Int, size : Int, straight : Bool) -> Bytes {
+  let out = Bytes::new(size)
+  // Dimensions, buffer lengths and products were checked by the caller.
+  let sp = bytes_data_ptr(src)
+  let dp = bytes_data_ptr(out)
+  let single_x = use_f32_axis(sw, dw, straight)
+  let single_y = use_f32_axis(sh, dh, straight)
+  let rx = sw.to_float() / dw.to_float()
+  let ry = sh.to_float() / dh.to_float()
+  let mut prev = -1
+  for y in 0..<dh {
+    let sy = if single_y { ((y.to_float() + 0.5f) * ry).to_int().min(sh - 1) } else { nearest_index(y, sh, dh) }
+    let start = y * dw * 4
+    if sy == prev {
+      out.blit_to(out, start - dw * 4, start, dw * 4)
+    } else {
+      for x in 0..<dw {
+        let sx = if single_x { ((x.to_float() + 0.5f) * rx).to_int().min(sw - 1) } else { nearest_index(x, sw, dw) }
+        let p = (sy * sw + sx) * 4
+        ptr_write_i32(dp, (start + x * 4).to_int64(), ptr_read_i32(sp, p.to_int64()))
+      }
+      prev = sy
+    }
+  }
+  out
+}
+
+fn nearest_index(pos : Int, src_len : Int, dst_len : Int) -> Int {
+  // Divide after multiplication so a center on an integer boundary selects
+  // the pixel to its right even when the dimension ratio is inexact.
+  let mid = (pos.to_double() + 0.5) * src_len.to_double() / dst_len.to_double()
+  mid.to_int().min(src_len - 1)
+}
+
+fn support(filter : FilterType) -> Int {
+  match filter {
+    Nearest => 0
+    Triangle => 1
+    CatmullRom => 2
+    Mitchell => 2
+    Lanczos3 => 3
+    Gaussian => 3
+  }
+}
+
+fn cubic(x : Float, b : Float, c : Float) -> Float {
+  let square = x * x
+  let cube = square * x
+  if x < 1.0f {
+    ((12.0f - 9.0f * b - 6.0f * c) * cube + (-18.0f + 12.0f * b + 6.0f * c) * square + (6.0f - 2.0f * b)) / 6.0f
+  } else if x < 2.0f {
+    ((0.0f - b - 6.0f * c) * cube + (6.0f * b + 30.0f * c) * square + (-12.0f * b - 48.0f * c) * x + (8.0f * b + 24.0f * c)) / 6.0f
+  } else {
+    0.0f
+  }
+}
+
+fn sinc(x : Float) -> Float {
+  if x == 0.0f {
+    return 1.0f
+  }
+  let angle = x * 3.14159265358979323846f
+  angle.sin() / angle
+}
+
+fn kernel(filter : FilterType, distance : Float) -> Float {
+  let x = if distance < 0.0f { 0.0f - distance } else { distance }
+  match filter {
+    Nearest => 1.0f
+    Triangle => if x < 1.0f { 1.0f - x } else { 0.0f }
+    CatmullRom => cubic(x, 0.0f, 0.5f)
+    Mitchell => cubic(x, 1.0f / 3.0f, 1.0f / 3.0f)
+    Lanczos3 => if x < 3.0f { sinc(distance) * sinc(distance / 3.0f) } else { 0.0f }
+    Gaussian => 0.7978845608028654f * (-2.0f * x * x).exp()
+  }
+}
+
+val struct Span {
+  left : Int
+  offset : Int
+  count : Int
+}
+
+struct Axis {
+  spans : FixedArray[Span]
+  taps : FixedArray[Float]
+}
+
+struct AxisPlan {
+  single : Bool
+  spans : FixedArray[Span]
+  ratio : Double
+  scale : Double
+  count : Int
+}
+
+fn axis_bounds(pos : Int, ratio : Double, extent : Double, src_len : Int) -> (Int, Int) {
+  let mid = (pos.to_double() + 0.5) * ratio
+  let left = (mid - extent).floor().to_int().clamp(0, src_len - 1)
+  let right = (mid + extent).ceil().to_int().clamp(left + 1, src_len)
+  (left, right)
+}
+
+// Match image-rs f32 sampling in straight mode. Keep Double for
+// associated alpha and axes where f32 cannot represent half-pixel centers.
+fn use_f32_axis(src_len : Int, dst_len : Int, straight : Bool) -> Bool {
+  straight && src_len < 8388608 && dst_len < 8388608
+}
+
+fn plan_axis(src_len : Int, dst_len : Int, radius : Int, straight : Bool) -> Result[AxisPlan, ResizeError] {
+  let single = use_f32_axis(src_len, dst_len, straight)
+  let ratio = if single {
+    (src_len.to_float() / dst_len.to_float()).to_double()
+  } else {
+    src_len.to_double() / dst_len.to_double()
+  }
+  let scale = if ratio > 1.0 { ratio } else { 1.0 }
+  let extent = scale * radius.to_double()
+  let spans = FixedArray::make(dst_len, Span::{ left: 0, offset: 0, count: 0 })
+  let mut offset = 0L
+  for pos in 0..<dst_len {
+    let (left, right) = if single {
+      let mid = (pos.to_float() + 0.5f) * ratio.to_float()
+      let left = (mid - extent.to_float()).to_double().floor().to_int().clamp(0, src_len - 1)
+      let right = (mid + extent.to_float()).to_double().ceil().to_int().clamp(left + 1, src_len)
+      (left, right)
+    } else {
+      axis_bounds(pos, ratio, extent, src_len)
+    }
+    let count = right - left
+    if offset + count.to_int64() > 536870911L {
+      return Err(ResizeError::LimitExceeded)
+    }
+    spans[pos] = Span::{ left, offset: offset.to_int(), count }
+    offset = offset + count.to_int64()
+  }
+  Ok(AxisPlan::{ single, spans, ratio, scale, count: offset.to_int() })
+}
+
+fn weights(plan : AxisPlan, filter : FilterType) -> Axis {
+  let taps = FixedArray::make(plan.count, 0.0f)
+  let spans = plan.spans
+  let ratio = plan.ratio
+  let scale = plan.scale
+  for pos in 0..<spans.length() {
+    let span = spans[pos]
+    let center = if plan.single {
+      ((pos.to_float() + 0.5f) * ratio.to_float() - 0.5f).to_double()
+    } else {
+      (pos.to_double() + 0.5) * ratio - 0.5
+    }
+    fill_weights(taps, span, center, scale, filter, plan.single)
+  }
+  Axis::{ spans, taps }
+}
+
+fn fill_weights(taps : FixedArray[Float], span : Span, center : Double, scale : Double, filter : FilterType, single : Bool) -> Unit {
+  let mut total = 0.0f
+  for k in 0..<span.count {
+    let distance = if single {
+      ((span.left + k).to_float() - center.to_float()) / scale.to_float()
+    } else {
+      (((span.left + k).to_double() - center) / scale).to_float()
+    }
+    let weight = kernel(filter, distance)
+    taps[span.offset + k] = weight
+    total = total + weight
+  }
+  if total == 0.0f {
+    let nearest = (center + 0.5).floor().to_int().clamp(span.left, span.left + span.count - 1)
+    for k in 0..<span.count {
+      taps[span.offset + k] = if span.left + k == nearest { 1.0f } else { 0.0f }
+    }
+    return
+  }
+  for k in 0..<span.count {
+    taps[span.offset + k] = taps[span.offset + k] / total
+  }
+}
+
+fn sample_row(src : Bytes, width : Int, axis : Axis, y : Int, associate : Bool, row : Array[Float]) -> Unit {
+  let span = axis.spans[y]
+  let taps = axis.taps
+  // Each span is clamped to its source axis. Offsets below use bytes,
+  // including the four-byte Float slots of the taps and scratch row.
+  let sp = bytes_data_ptr(src)
+  let wp = fixed_array_data_ptr(taps)
+  let stride = width.to_int64() * 4L
+  let first = span.offset.to_int64() * 4L
+  let end = first + span.count.to_int64() * 4L
+  for x in 0..<width {
+    let mut r = 0.0f
+    let mut g = 0.0f
+    let mut b = 0.0f
+    let mut a = 0.0f
+    let mut p = span.left.to_int64() * stride + x.to_int64() * 4L
+    let mut t = first
+    while t < end {
+      let w = ptr_read_float(wp, t)
+      let alpha = ptr_read_u8(sp, p + 3L).to_float()
+      let rgb_weight = if associate { (alpha / 255.0f) * w } else { w }
+      r = r + ptr_read_u8(sp, p).to_float() * rgb_weight
+      g = g + ptr_read_u8(sp, p + 1L).to_float() * rgb_weight
+      b = b + ptr_read_u8(sp, p + 2L).to_float() * rgb_weight
+      a = a + alpha * w
+      p = p + stride
+      t = t + 4L
+    }
+    row[x * 4] = r
+    row[x * 4 + 1] = g
+    row[x * 4 + 2] = b
+    row[x * 4 + 3] = a
+  }
+}
+
+fn quantize(value : Float) -> Byte {
+  // This comparison also catches NaN before the integer conversion.
+  if !(value > 0.0f) { return 0.to_byte() }
+  if value >= 255.0f { return 255.to_byte() }
+  (value.to_double() + 0.5).to_int().to_byte()
+}
+
+fn write_row(row : Array[Float], axis : Axis, dst : Bytes, start : Int, width : Int, associate : Bool) -> Unit {
+  let spans = axis.spans
+  let taps = axis.taps
+  let rp = array_data_ptr(row)
+  let wp = fixed_array_data_ptr(taps)
+  for x in 0..<width {
+    let span = spans[x]
+    let mut r = 0.0f
+    let mut g = 0.0f
+    let mut b = 0.0f
+    let mut a = 0.0f
+    let mut p = span.left.to_int64() * 16L
+    let mut t = span.offset.to_int64() * 4L
+    let end = t + span.count.to_int64() * 4L
+    while t < end {
+      let weight = ptr_read_float(wp, t)
+      r = r + ptr_read_float(rp, p) * weight
+      g = g + ptr_read_float(rp, p + 4L) * weight
+      b = b + ptr_read_float(rp, p + 8L) * weight
+      a = a + ptr_read_float(rp, p + 12L) * weight
+      p = p + 16L
+      t = t + 4L
+    }
+    let alpha = quantize(a)
+    let factor = if associate {
+      if alpha.to_int() == 0 { 0.0f } else { 255.0f / a }
+    } else {
+      1.0f
+    }
+    let q = start + x * 4
+    dst[q] = quantize(r * factor)
+    dst[q + 1] = quantize(g * factor)
+    dst[q + 2] = quantize(b * factor)
+    dst[q + 3] = alpha
+  }
+}
+
+// The left and right edges advance monotonically. A circular cache of the
+// longest span therefore converts each RGBA byte at most once. Vectorize
+// across channels and pixels, preserving tap order within every channel.
+fn straight_rows(src : Bytes, row : Array[Float], vertical : Axis, horizontal : Axis, out : Bytes, width : Int, depth : Int) -> Unit {
+  let n = row.length()
+  let cache = Array::make(n * depth, 0.0f)
+  let cp = array_data_ptr(cache)
+  let sp = bytes_data_ptr(src)
+  let mut next = 0
+  for y in 0..<vertical.spans.length() {
+    let span = vertical.spans[y]
+    next = next.max(span.left)
+    while next < span.left + span.count {
+      let mut p = (next * n).to_int64()
+      let end = p + n.to_int64()
+      let mut q = (next % depth * n).to_int64() * 4L
+      while p < end {
+        ptr_write_float(cp, q, ptr_read_u8(sp, p).to_float())
+        ptr_write_float(cp, q + 4L, ptr_read_u8(sp, p + 1L).to_float())
+        ptr_write_float(cp, q + 8L, ptr_read_u8(sp, p + 2L).to_float())
+        ptr_write_float(cp, q + 12L, ptr_read_u8(sp, p + 3L).to_float())
+        p = p + 4L
+        q = q + 16L
+      }
+      next = next + 1
+    }
+    let mut slot = span.left % depth
+    simd_scale_f32(row, 0, cache, slot * n, vertical.taps[span.offset], n)
+    for k in 1..<span.count {
+      slot = slot + 1
+      if slot == depth { slot = 0 }
+      simd_axpy_f32(row, 0, cache, slot * n, vertical.taps[span.offset + k], n)
+    }
+    write_row(row, horizontal, out, y * width * 4, width, false)
+  }
+}

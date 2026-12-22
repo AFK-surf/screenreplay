@@ -1,0 +1,92 @@
+import "gif"
+import "image_resize"
+
+// What the player and its hover thumbnails decode from. The file is mapped, not read, until it is dropped.
+struct OpenGif {
+  path : String
+  decoder : gif::GifFrameDecoder
+  rgba : Bytes
+  w : Int
+  h : Int
+}
+
+// Canvas copies kept to seek backward without starting over: about 32 of the widest GIFs saved (960 x 540).
+let gif_snapshot_bytes : Int = 64 * 1024 * 1024
+
+// Every whole frame of the file, or None without any. A damaged end is left out, as for a file still being written.
+fn gif_index(path : String) -> Option[gif::GifFrameIndex] {
+  guard fs_mmap_ro(path) is Ok(file) else { return None }
+  let limits = gif::DecodeLimits::new(65535, 65535, 16 * 1024 * 1024, 1 << 20, 64 * 1024 * 1024)
+  match gif::scan_frames_with_limits(file.to_imm(), limits) {
+    Ok(index) if index.frames.length() > 0 => Some(index)
+    _ => None
+  }}
+
+fn gif_open(path : String) -> Option[OpenGif] {
+  match gif_playing.v {
+    Some(g) if g.path == path => return Some(g)
+    _ => ()
+  }
+  gif_playing.v = None
+  guard gif_index(path) is Some(index) else { return None }
+  let decoder = gif::GifFrameDecoder::with_snapshot_budget(index, gif_snapshot_bytes)
+  gif_playing.v = Some(OpenGif::{ path, decoder, rgba: Bytes::new(decoder.frame_bytes()), w: index.width, h: index.height })
+  gif_playing.v}
+
+fn gif_close(path : String) -> Unit {
+  match gif_playing.v {
+    Some(g) if g.path == path => gif_playing.v = None
+    _ => ()
+  }}
+
+// Frame `k` as a BMP no wider than `max_w` (0: as it is), or empty where it cannot be decoded.
+fn gif_frame(path : String, k : Int, max_w : Int) -> Bytes {
+  guard gif_open(path) is Some(g) else { return Bytes::new(0) }
+  if g.decoder.decode_frame_into(k, g.rgba).is_err() {
+    return Bytes::new(0)
+  }
+  if max_w <= 0 || g.w <= max_w {
+    return gif_bmp(g.rgba, g.w, g.h)
+  }
+  let h = imax(1, (g.h.to_double() * max_w.to_double() / g.w.to_double() + 0.5).to_int())
+  match image_resize::resize_rgba(g.rgba, g.w, g.h, max_w, h, image_resize::FilterType::Triangle) {
+    Ok(small) => gif_bmp(small, max_w, h)
+    Err(_) => gif_bmp(g.rgba, g.w, g.h)
+  }}
+
+// RGBA as a top-down 32-bit BMP, on black.
+fn gif_bmp(rgba : Bytes, w : Int, h : Int) -> Bytes {
+  let size = w * h * 4
+  let head = 54
+  let b = Bytes::new(head + size)
+  let put = fn(at : Int, v : Int) {
+    for i in 0..<4 { b[at + i] = ((v >> (i * 8)) & 255).to_byte() }
+  }
+  b[0] = b'B'
+  b[1] = b'M'
+  put(2, head + size)
+  put(10, head)
+  put(14, 40)
+  put(18, w)
+  put(22, -h)
+  b[26] = (1).to_byte()
+  b[28] = (32).to_byte()
+  let opaque = (255).to_byte()
+  let mut i = 0
+  while i < size {
+    let a = rgba[i + 3].to_int()
+    if a == 255 {
+      b[head + i] = rgba[i + 2]
+      b[head + i + 1] = rgba[i + 1]
+      b[head + i + 2] = rgba[i]
+    } else if a != 0 {
+      // Only a scaled frame has partly transparent pixels, at the edge of a transparent area.
+      b[head + i] = (rgba[i + 2].to_int() * a / 255).to_byte()
+      b[head + i + 1] = (rgba[i + 1].to_int() * a / 255).to_byte()
+      b[head + i + 2] = (rgba[i].to_int() * a / 255).to_byte()
+    }
+    b[head + i + 3] = opaque
+    i = i + 4
+  }
+  b}
+

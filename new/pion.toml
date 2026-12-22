@@ -1,0 +1,7 @@
+[package]
+name = "seek_new"
+version = "0.2.0"
+[dependencies]
+gif = { path = "../gif" }
+image_resize = { path = "../image_resize" }
+os = { std = true }

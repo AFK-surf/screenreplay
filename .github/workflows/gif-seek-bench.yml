@@ -1,0 +1,48 @@
+name: GIF seek benchmark (temporary)
+on:
+  push:
+    branches: [bench/gif-seek-windows]
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {gif: game4, plans: 'play cold_end drag_fwd random'}
+          - {gif: game4, plans: 'step_back drag_back hover_play thumbs'}
+          - {gif: gamelong, plans: 'cold_end drag_back'}
+          - {gif: desktop, plans: 'play cold_end drag_fwd random'}
+          - {gif: desktop, plans: 'step_back drag_back hover_play thumbs'}
+    env:
+      PLANS: ${{ matrix.plans }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: pion
+        uses: AFK-surf/pion/.github/actions/setup-pion@ad7ef8e33706a26537716b6cec6e76bf8cbf8cf0
+        with:
+          mode: fetch
+          pion-rev: ad7ef8e33706a26537716b6cec6e76bf8cbf8cf0
+          toolchain-sha256: |
+            windows-x86_64 a3ba0550d8c889ab3e75bbc843c5a52ddf67e6aa9eaafed24517156e37d98f2c
+          self-test: version
+          add-to-path: true
+      - shell: pwsh
+        run: |
+          $env:PIONC = (Get-Command pionc).Source
+          cmd /c run.cmd
+          if ($LASTEXITCODE) { exit 1 }
+      - shell: pwsh
+        run: |
+          python repeat.py gifs/game.gif 4 gifs/game4.gif
+          python repeat.py gifs/game.gif 10 gifs/gamelong.gif
+          (Get-CimInstance Win32_Processor).Name
+          python drive.py out.json 9 gifs/${{ matrix.gif }}.gif
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Content out.json
+          mkdir up -Force | Out-Null; Copy-Item out.json* up
+      - uses: actions/upload-artifact@v4
+        with: {name: "${{ matrix.gif }}-${{ strategy.job-index }}", path: up, retention-days: 1}
