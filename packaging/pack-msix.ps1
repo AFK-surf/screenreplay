@@ -29,7 +29,7 @@ Get-ChildItem $stage -Filter *.pdb | Remove-Item
 # (what only a debugger attached or a dump taken uses: about 7 MB the program never loads)
 Get-ChildItem $stage -File | Where-Object { $_.Name -match '^(createdump\.exe|mscordaccore.*\.dll|mscordbi\.dll|Microsoft\.DiaSymReader\.Native\..*\.dll)$' } | Remove-Item
 Copy-Item (Join-Path $Viewer 'ScreenReplayViewer.exe') $stage
-$git = (git -C $repo rev-parse --short HEAD).Trim()
+$git = (git -C $repo rev-parse --verify HEAD).Trim().Substring(0, 7)
 Set-Content -Path "$stage\build.txt" -Value "$Version $git" -Encoding ascii
 
 Add-Type -AssemblyName System.Drawing
