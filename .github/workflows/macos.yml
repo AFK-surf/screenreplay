@@ -43,10 +43,10 @@ concurrency:
   group: macos-package-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  PION_SHA: 10885a6af82d5d7419b6044b594b8f5b89429fbd
+  PION_SHA: ad7ef8e33706a26537716b6cec6e76bf8cbf8cf0
   PION_TOOLCHAIN_SHA256: |
-    darwin-arm64 ba4cd8df0f5f3f0bb64e18d3835a3741995bae95d393ec6a07b69b50096b6242
-    windows-x86_64 5abcedf48c0965914bdc93dfe695e8f2510de98afd414538a841adb1c1511b19
+    darwin-arm64 eb67f69b423751c3db56966affe2aa64805a061ac835bac8ef7203b27f08436c
+    windows-x86_64 a3ba0550d8c889ab3e75bbc843c5a52ddf67e6aa9eaafed24517156e37d98f2c
 jobs:
   package:
     runs-on: macos-15
@@ -69,7 +69,7 @@ jobs:
       - name: Fetch the prebuilt Pion toolchain
         id: pion
         timeout-minutes: 2
-        uses: AFK-surf/pion/.github/actions/setup-pion@10885a6af82d5d7419b6044b594b8f5b89429fbd
+        uses: AFK-surf/pion/.github/actions/setup-pion@ad7ef8e33706a26537716b6cec6e76bf8cbf8cf0
         with:
           mode: fetch
           pion-rev: ${{ env.PION_SHA }}
