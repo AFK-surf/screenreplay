@@ -115,5 +115,11 @@ if ($stageAbs) {
 }
 if ($viewerExit -ne 0) { exit $viewerExit }
 
+# (after the publish: both build recording\, and would write the same obj\ at once)
+if ($Test) {
+    & $dotnet run --project (Join-Path $root "recording-tests\Replay.Recording.Tests.csproj") -c $Configuration -p:Platform=x64 | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "recording tests failed (exit $LASTEXITCODE)" }
+}
+
 $appOut = if ($stageAbs) { Join-Path $stageAbs "ScreenReplay.exe" } else { Join-Path $out "ScreenReplay.exe" }
 Write-Host "ScreenReplay: $appOut"
