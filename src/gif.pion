@@ -1,7 +1,5 @@
 import "ui"
 
-// GIFs are read by gif_decode.pion, on Windows by gif_wic.pion: gif_info, gif_frame and gif_close.
-
 fn is_gif_path(path : String) -> Bool {
   path.ends_with(".gif")}
 

@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 codec = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/codec" }
 collections = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/collections" }
 dmath = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/dmath" }
-gif = { git = "https://github.com/AFK-surf/pion-packages.git", rev = "434b2170b2133ec9eefa9d2ed572079500c82a22", subdir = "packages/gif" }
+gif = { git = "https://github.com/AFK-surf/pion-packages.git", rev = "3d5308894ecacf6baca1a5316e0559b52beff265", subdir = "packages/gif" }
 headless = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/headless" }
 host = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/host" }
 hostapi = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb95ac3345bee61c5d39d5dfa", subdir = "packages/hostapi" }
@@ -25,11 +25,6 @@ view = { git = "https://github.com/AFK-surf/invar.git", rev = "45554b7ccfcc356bb
 fs = { std = true }
 os = { std = true }
 
-[targets]
-"src/gif_decode.pion" = ["unix"]
-"src/gif_decode_test.pion" = ["unix"]
-"src/gif_wic.pion" = ["windows"]
-
 [link.windows]
 c_sources = [
   "native/replay_win.c",
@@ -38,7 +33,6 @@ c_sources = [
   "native/replay_export.cpp",
   "native/nvenc_win.cpp",
   "native/replay_play.cpp",
-  "native/replay_gif.cpp",
 ]
 rc_sources = ["assets/replay.rc"]
 cc_flags = ["-O2", "-D_CRT_SECURE_NO_WARNINGS", "-Inative"]
@@ -55,7 +49,6 @@ libs = [
   "d3d11",
   "d3dcompiler",
   "windowscodecs",
-  "propsys",
   "strmiids",
   "mfplat",
   "mfreadwrite",

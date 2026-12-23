@@ -52,7 +52,7 @@ Windows 11 后台循环录屏与即时回放工具。灵感来自 Steam 自带�
   - 基于 `invar` 保留式视图树（`view::View`）与 Direct3D 11 / Metal 渲染器构建（默认开启 `WDA_EXCLUDEFROMCAPTURE`，回看录像时不会把回放器自己录进去）。
   - 直接解封装 MP4 分片（`src/mp4.pion`、`src/sps.pion`），经 Media Foundation D3D11VA 硬件解码器解入 NV12 `ID3D11Texture2D` 纹理池，GPU 转 BGRA 后通过 `invar` 的 `ui::Stream` 直出渲染（`src/native_player.pion`、`native/replay_play.cpp`），并扣除 `XAudio2` 声卡输出延迟保持声画同步。
   - 后台 GPU 关键帧缩略图生成（`native/replay_index.cpp`）、无损 MP4 重封装、GPU 单窗口/区域裁剪导出与 GIF 编码（`native/replay_export.cpp`）。
-  - 已保存的 GIF 逐帧解码：macOS 用 Pion（`src/gif_decode.pion`，基于 `gif` 包 0.3.3），Windows 暂时仍用 WIC（`native/replay_gif.cpp`）。
+  - Windows 和 macOS 播放已保存的 GIF 时均使用 Pion 的 `gif` 包（0.3.4）解码（`src/gif_decode.pion`）。
 
 ## Windows 构建
 
