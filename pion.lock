@@ -39,8 +39,8 @@ subdir = "packages/dmath"
 [[package]]
 name = "gif"
 git = "https://github.com/AFK-surf/pion-packages.git"
-ref = "rev:434b2170b2133ec9eefa9d2ed572079500c82a22"
-rev = "434b2170b2133ec9eefa9d2ed572079500c82a22"
+ref = "rev:3d5308894ecacf6baca1a5316e0559b52beff265"
+rev = "3d5308894ecacf6baca1a5316e0559b52beff265"
 subdir = "packages/gif"
 
 [[package]]
