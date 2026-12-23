@@ -32,29 +32,29 @@ subdir = "packages/color"
 [[package]]
 name = "desktop_audit"
 git = "https://github.com/AFK-surf/invar-component.git"
-ref = "rev:395d67d383cff6414fa3792573f6c406c038e853"
-rev = "395d67d383cff6414fa3792573f6c406c038e853"
+ref = "rev:1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9"
+rev = "1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9"
 subdir = "packages/desktop_audit"
 
 [[package]]
 name = "desktop_icon_pack"
 git = "https://github.com/AFK-surf/invar-component.git"
-ref = "rev:395d67d383cff6414fa3792573f6c406c038e853"
-rev = "395d67d383cff6414fa3792573f6c406c038e853"
+ref = "rev:1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9"
+rev = "1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9"
 subdir = "packages/desktop_icon_pack"
 
 [[package]]
 name = "desktop_tokens"
 git = "https://github.com/AFK-surf/invar-component.git"
-ref = "rev:395d67d383cff6414fa3792573f6c406c038e853"
-rev = "395d67d383cff6414fa3792573f6c406c038e853"
+ref = "rev:1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9"
+rev = "1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9"
 subdir = "packages/desktop_tokens"
 
 [[package]]
 name = "desktop_ui"
 git = "https://github.com/AFK-surf/invar-component.git"
-ref = "rev:395d67d383cff6414fa3792573f6c406c038e853"
-rev = "395d67d383cff6414fa3792573f6c406c038e853"
+ref = "rev:1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9"
+rev = "1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9"
 subdir = "packages/desktop_ui"
 
 [[package]]

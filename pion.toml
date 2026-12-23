@@ -7,9 +7,9 @@ license = "GPL-3.0-only"
 codec = { git = "https://github.com/AFK-surf/invar.git", rev = "b5fd2804050335f936d316841119af2bbab31f95", subdir = "packages/codec" }
 collections = { git = "https://github.com/AFK-surf/invar.git", rev = "b5fd2804050335f936d316841119af2bbab31f95", subdir = "packages/collections" }
 color = { git = "https://github.com/AFK-surf/invar.git", rev = "b5fd2804050335f936d316841119af2bbab31f95", subdir = "packages/color" }
-desktop_icon_pack = { git = "https://github.com/AFK-surf/invar-component.git", rev = "395d67d383cff6414fa3792573f6c406c038e853", subdir = "packages/desktop_icon_pack" }
-desktop_tokens = { git = "https://github.com/AFK-surf/invar-component.git", rev = "395d67d383cff6414fa3792573f6c406c038e853", subdir = "packages/desktop_tokens" }
-desktop_ui = { git = "https://github.com/AFK-surf/invar-component.git", rev = "395d67d383cff6414fa3792573f6c406c038e853", subdir = "packages/desktop_ui" }
+desktop_icon_pack = { git = "https://github.com/AFK-surf/invar-component.git", rev = "1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9", subdir = "packages/desktop_icon_pack" }
+desktop_tokens = { git = "https://github.com/AFK-surf/invar-component.git", rev = "1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9", subdir = "packages/desktop_tokens" }
+desktop_ui = { git = "https://github.com/AFK-surf/invar-component.git", rev = "1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9", subdir = "packages/desktop_ui" }
 dmath = { git = "https://github.com/AFK-surf/invar.git", rev = "b5fd2804050335f936d316841119af2bbab31f95", subdir = "packages/dmath" }
 gif = { git = "https://github.com/AFK-surf/pion-packages.git", rev = "3d5308894ecacf6baca1a5316e0559b52beff265", subdir = "packages/gif" }
 headless = { git = "https://github.com/AFK-surf/invar.git", rev = "b5fd2804050335f936d316841119af2bbab31f95", subdir = "packages/headless" }
@@ -32,7 +32,7 @@ fs = { std = true }
 os = { std = true }
 
 [dev-dependencies]
-desktop_audit = { git = "https://github.com/AFK-surf/invar-component.git", rev = "395d67d383cff6414fa3792573f6c406c038e853", subdir = "packages/desktop_audit" }
+desktop_audit = { git = "https://github.com/AFK-surf/invar-component.git", rev = "1c70b6f9376f8d7efcd1b4fd2a72dd025b3b89b9", subdir = "packages/desktop_audit" }
 halt = { git = "https://github.com/AFK-surf/invar.git", rev = "b5fd2804050335f936d316841119af2bbab31f95", subdir = "packages/halt" }
 [link.windows]
 c_sources = [
