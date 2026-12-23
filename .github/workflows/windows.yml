@@ -11,6 +11,7 @@ on:
       - 'pion.lock'
       - 'recorder/**'
       - 'recording/**'
+      - 'recording-tests/**'
       - 'assets/**'
       - 'scripts/build.ps1'
       - 'scripts/build-viewer.ps1'
@@ -27,6 +28,7 @@ on:
       - 'pion.lock'
       - 'recorder/**'
       - 'recording/**'
+      - 'recording-tests/**'
       - 'assets/**'
       - 'scripts/build.ps1'
       - 'scripts/build-viewer.ps1'
@@ -266,7 +268,8 @@ jobs:
         env:
           PION_CACHE_DIR: ${{ runner.temp }}\pion-cas
         # (-Test: the viewer regression tests run right after the viewer's build, in its one Visual Studio shell and
-        # while dotnet publish still runs beside it; their objects then go into the pion CAS saved below)
+        # while dotnet publish still runs beside it; their objects then go into the pion CAS saved below. The recording
+        # tests run after both)
         run: .\screenreplay\scripts\build.ps1 -StageDir screenreplay\out-setup-stage\stage -Test
 
       - name: Save the .NET 10 SDK
