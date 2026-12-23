@@ -28,6 +28,7 @@ fn sr_suite_preset() -> desktop_tokens::SuitePreset {
     ..base,
     style: desktop_tokens::DesktopStyle::Sera,
     base: desktop_tokens::BaseColor::Zinc,
+    accent: desktop_tokens::AccentColor::Neutral,
     icons: desktop_tokens::IconStyle::Invar,
     dark: is_dark(),
     cta: desktop_tokens::CtaSource::Ink,
