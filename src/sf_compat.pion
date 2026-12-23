@@ -1,10 +1,13 @@
+import "desktop_tokens"
+import "desktop_ui"
 import "dmath"
 import "signals"
 import "hostapi"
-import "lg"
 import "ui"
+import "view"
 
 let sf_shortcut_keys_of : signals::Ref[(String) -> String] = signals::ref_new(fn(_ : String) -> String { "" })
+let sr_suite_provided : view::Lent[Bool] = view::Lent::new()
 
 fn sf_set_shortcuts(keys : (String) -> String) -> Unit {
   sf_shortcut_keys_of.v = keys
@@ -18,8 +21,35 @@ fn sf_shortcut_keys(action : String) -> String {
   }
 }
 
-fn sf_set_dark(dark : Option[Bool]) -> Unit {
-  lg::set_dark(dark)
+fn sr_suite_preset() -> desktop_tokens::SuitePreset {
+  let base = desktop_tokens::SuitePreset::default()
+  let feel = if motion_off() { desktop_tokens::MotionFeel::Instant } else { desktop_tokens::MotionFeel::Restrained }
+  desktop_tokens::SuitePreset::{
+    ..base,
+    style: desktop_tokens::DesktopStyle::Sera,
+    base: desktop_tokens::BaseColor::Zinc,
+    icons: desktop_tokens::IconStyle::Invar,
+    dark: is_dark(),
+    cta: desktop_tokens::CtaSource::Ink,
+    feel,
+    menu_look: desktop_tokens::MenuLook::Translucent,
+    menu_accent: desktop_tokens::MenuAccent::Subtle,
+  }
+}
+
+fn sr_provide_suite(root : view::View) -> Unit {
+  if root.lent(sr_suite_provided) == Some(true) {
+    return
+  }
+  let _ = root.lends(sr_suite_provided, true)
+  desktop_tokens::provide_suite(root, sr_suite_preset)
+  desktop_ui::provide_words(root, fn() {
+    if is_english() { desktop_ui::Words::en() } else { desktop_ui::Words::zh() }
+  })
+}
+
+fn sf_set_dark(_dark : Option[Bool]) -> Unit {
+  ()
 }
 
 // (the host clears each frame to the theme's bg: ScreenReplay's own ground there, as run_legacy_ctx's set_clear had it)
@@ -32,62 +62,22 @@ fn sf_ui_theme_popup() -> ui::Theme {
 }
 
 fn sf_ui_theme_now() -> ui::Theme {
-  let th = lg::ui_theme()
+  let th = if is_dark() { ui::Theme::dark() } else { ui::Theme::light() }
   ui::Theme::{
-    dark: th.dark,
-    bg: th.bg,
-    surface: th.surface,
-    fg: th.fg,
-    muted: th.muted,
-    subtle: th.subtle,
-    faint: th.faint,
-    border: th.border,
-    line: th.line,
-    accent: th.accent,
-    on_accent: th.on_accent,
-    primary: th.primary,
-    on_primary: th.on_primary,
-    positive: th.positive,
-    danger: th.danger,
-    on_danger: th.on_danger,
-    hover: th.hover,
-    field_hover: th.field_hover,
-    focus: th.focus,
-    scrim: th.scrim,
-    shadow: th.shadow,
-    thumb: th.thumb,
-    radius: th.radius,
-    radius_lg: th.radius_lg,
-    radius_dialog: th.radius_dialog,
-    font: th.font,
-    font_sm: th.font_sm,
-    font_title: th.font_title,
-    font_heading: th.font_heading,
-    control_h: th.control_h,
-    focus_w: th.focus_w,
-    focus_gap: th.focus_gap,
-    raised: th.raised,
-    card: th.card,
-    accent_text: th.accent_text,
-    accent_bg: th.accent_bg,
-    danger_bg: th.danger_bg,
-    neutral: th.neutral,
-    selected: th.selected,
-    link: th.link,
-    warn: th.warn,
-    warn_ink: th.warn_ink,
-    lifted: th.lifted,
-    wash: th.wash,
-    sidebar: th.sidebar,
-    list: th.list,
-    text: th.text,
-    leading: th.leading,
-    radii: th.radii,
-    corner_ladder: th.corner_ladder,
-    corner_fit: th.corner_fit,
-    lit_apart: th.lit_apart,
-    lit_reach: th.lit_reach,
-    text_line: th.text_line,
+    ..th,
+    bg: c_bg(),
+    surface: c_s1(),
+    fg: ui_text(),
+    muted: ui_muted(),
+    subtle: ui_subtle(),
+    border: hair(),
+    line: hair(),
+    accent: ui_accent(),
+    on_accent: ui_on_accent(),
+    primary: ui_accent(),
+    on_primary: ui_on_accent(),
+    focus: focus_ring(),
+    scrim: scrim_ground(),
     tabular: true,
   }
 }

@@ -1,3 +1,5 @@
+import "desktop_tokens"
+import "desktop_ui"
 import "motion"
 import "signals"
 import "ui"
@@ -34,18 +36,10 @@ fn setting_group(parent : view::View, title : () -> String, body : (view::View) 
     if has_title {
       words(g, title, 12.0, ui_subtle, weight=500) |> ignore
     }
-    g.box(fn(card) {
-      card
-      .radius(view::Live::Is(10.0))
-      .ground(view::Live::By(fn() { tone(c_s2(), 0xF4F5F7FFL) }))
-      .edge(view::Live::By(fn() { if is_dark() { (0.0, 0L) } else { (1.0, 0x00000014L) } }))
-      .clips(view::Live::Is(true))
-      |> ignore
-      body(card)
-    })
-    |> ignore
+    desktop_ui::WellGroup(g, children=body) |> ignore
   })
-  |> ignore}
+  |> ignore
+}
 
 fn toggle_row(parent : view::View, first : Bool, title : () -> String, note : () -> String, on : () -> Bool, set : (Bool) -> Unit) -> Unit {
   setting_row(parent, first, title, note, fn(c) {
@@ -154,12 +148,12 @@ fn storage_card(parent : view::View) -> Unit {
           }
           2 => ()
           _ => {
-            let k = text_button(b, fn() { t("删除…") }, fn() {
+            text_button(b, fn() { t("删除…") }, fn() {
               if has_segs() {
                 purge_state.set(1)
               }
-            }, danger=true)
-            k.alpha(view::Live::By(fn() { if has_segs() { 1.0 } else { 0.35 } })).presses(view::Live::By(has_segs)) |> ignore
+            }, danger=true, disabled=fn() { !has_segs() })
+            |> ignore
           }
         }
       })
@@ -187,7 +181,12 @@ fn nav_item(parent : view::View, i : Int, icon : () -> String, label : () -> Str
     .edge(view::Live::By(fn() { if b.focus_shown() { (1.5, focus_ring()) } else { (0.0, 0L) } }))
     .ground(view::Live::By(fn() { mix(mix(clear(press_ground()), press_ground(), hand.shown(b)), c_s2(), picked.shown(b)) }))
     |> ignore
-    sf_icon_node(b, "", 16.0, view::Live::By(fn() { if on() { ui_text() } else { ui_muted() } }), name_now=icon) |> ignore
+    let glyph_ink = fn() { if on() { ui_text() } else { ui_muted() } }
+    if i == 3 {
+      desktop_ui::IconTurnGlyph(b, turn=desktop_ui::IconTurn::SunMoon(is_dark), size=16.0, ink_by=glyph_ink) |> ignore
+    } else {
+      desktop_ui::AnimatedGlyph(b, name=sr_icon_name(signals::untracked(icon)), size=16.0, act=on, brisk=true, place=true, ink_by=glyph_ink) |> ignore
+    }
     b.box(fn(w) {
       w
       .words(view::Live::By(label), look={ ..view::words_plain, size: 13.0, line: 18.0, wrap: false })
@@ -261,26 +260,18 @@ fn settings_dialog(root : view::View) -> Unit {
 
 fn fast_sync_note(p : view::View) -> Unit {
   p.show(fn() { !is_mac() && info().fast_sync != "" }, fn(n) {
-    setting_group(n, fn() { t("NVIDIA 显卡开着「快速同步」") }, fn(card) {
-      card.box(fn(w) {
-        w.padding(view::Live::Is((14.0, 10.0, 14.0, 10.0))) |> ignore
-        w.box(fn(x) {
-          x
-          .words(
-            view::Live::By(fn() {
-              t("部分游戏的录像可能会一帧新、一帧旧地闪烁。打开 NVIDIA 控制面板 → 管理 3D 设置 → 垂直同步，改成「使用 3D 应用程序设置」或「关」")
-            }),
-            look={ ..view::words_plain, size: 12.0, line: 17.0, wrap: true },
-          )
-          .ink(view::Live::By(warn))
-          |> ignore
-        })
-        |> ignore
-      })
-      |> ignore
-    })
+    desktop_ui::Alert(
+      n,
+      tone=desktop_ui::NoticeTone::Warning,
+      title=fn() { t("NVIDIA 显卡开着「快速同步」") },
+      description=fn() {
+        t("部分游戏的录像可能会一帧新、一帧旧地闪烁。打开 NVIDIA 控制面板 → 管理 3D 设置 → 垂直同步，改成「使用 3D 应用程序设置」或「关」")
+      },
+    )
+    |> ignore
   })
-  |> ignore}
+  |> ignore
+}
 
 fn settings_page_body(p : view::View, i : Int) -> Unit {
   match i {
@@ -549,31 +540,23 @@ fn behind_note(p : view::View) -> Unit {
     let i = info()
     i.frames_skipped * 20 > i.frames_encoded + i.frames_skipped && i.frames_skipped >= 10
   }, fn(n) {
-    setting_group(n, fn() { t("显卡编码跟不上") }, fn(card) {
-      card.box(fn(w) {
-        w.padding(view::Live::Is((14.0, 10.0, 14.0, 10.0))) |> ignore
-        w.box(fn(x) {
-          x
-          .words(
-            view::Live::By(fn() {
-              let i = info()
-              let all = i.frames_encoded + i.frames_skipped
-              tf("最近 10 秒有 {0}% 的画面没来得及录，实际约 {1} 帧/秒。可以在「画质」里调低分辨率或帧率", [
-                (i.frames_skipped * 100 / imax(1, all)).to_string(),
-                ((i.frames_encoded + 5) / 10).to_string(),
-              ])
-            }),
-            look={ ..view::words_plain, size: 12.0, line: 17.0, wrap: true },
-          )
-          .ink(view::Live::By(warn))
-          |> ignore
-        })
-        |> ignore
-      })
-      |> ignore
-    })
+    desktop_ui::Alert(
+      n,
+      tone=desktop_ui::NoticeTone::Warning,
+      title=fn() { t("显卡编码跟不上") },
+      description=fn() {
+        let i = info()
+        let all = i.frames_encoded + i.frames_skipped
+        tf("最近 10 秒有 {0}% 的画面没来得及录，实际约 {1} 帧/秒。可以在「画质」里调低分辨率或帧率", [
+          (i.frames_skipped * 100 / imax(1, all)).to_string(),
+          ((i.frames_encoded + 5) / 10).to_string(),
+        ])
+      },
+    )
+    |> ignore
   })
-  |> ignore}
+  |> ignore
+}
 
 fn fps_note() -> String {
   let fps = fps_of(sets().fps.to_double())

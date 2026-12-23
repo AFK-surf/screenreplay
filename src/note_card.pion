@@ -1,4 +1,5 @@
-import "dmath"
+import "desktop_tokens"
+import "desktop_ui"
 import "hostapi"
 import "signals"
 import "ui"
@@ -88,7 +89,7 @@ fn note_body(parent : view::View, title : () -> String, path : String, play : ()
         |> ignore
         o.box(fn(c) {
           c.width(view::Live::Is(Some(28.0))).height(view::Live::Is(Some(28.0))).radius(view::Live::Is(14.0)).ground(view::Live::Is(0xFFFFFFE6L)).lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::Middle)) |> ignore
-          sf_icon_node(c, "play", 13.0, view::Live::Is(0x0F1011FFL)) |> ignore
+          sf_icon_node(c, "play", 13.0, view::Live::Is(0x0F1011FFL), optical=desktop_tokens::Optical::Auto) |> ignore
         })
         |> ignore
       })
@@ -119,37 +120,34 @@ fn note_body(parent : view::View, title : () -> String, path : String, play : ()
     acts.row(view::Live::Is(true)).gap(view::Live::Is(8.0)).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
     let even = fn(b : view::View) { b.grow(view::Live::Is(1.0)).lies_along(view::Live::Is(view::Lies::Middle)) |> ignore }
     even(text_button(acts, fn() { t("播放") }, play, icon="play", small=true))
-    even(text_button(acts, fn() { if note_copied.get() == path { t("已复制") } else { t("复制") } }, fn() {
+    let copied = fn() { note_copied.get() == path }
+    even(desktop_ui::Button(
+      acts,
+      label=fn() { if copied() { t("已复制") } else { t("复制") } },
+      on_press=fn() {
         rp_copy_file_then(path, fn(ok) {
           if ok {
             note_copied.set(path)
           }
         })
-      }, icon="copy", small=true))
+      },
+      kind=desktop_ui::ButtonKind::Secondary,
+      size=desktop_ui::ButtonSize::S,
+      lead=fn(at, d, ink) {
+        desktop_ui::IconTurnGlyph(at, turn=desktop_ui::IconTurn::CopyCheck(copied), size=d, ink_by=ink, optical=desktop_tokens::Optical::Auto) |> ignore
+      },
+    ))
     even(text_button(acts, fn() { t(if is_mac() { "在 Finder 中显示" } else { "打开位置" }) }, reveal, icon="folder", small=true))
   })
   |> ignore}
 
 fn note_pending(parent : view::View, title : () -> String, close : () -> Unit) -> Unit {
   parent.padding(view::Live::Is((14.0, 0.0, 8.0, 0.0))).row(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Middle))).gap(view::Live::Is(10.0)) |> ignore
-  parent.box(fn(d) {
-    d.width(view::Live::Is(Some(16.0))).height(view::Live::Is(Some(16.0))).lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::Middle)) |> ignore
-    d.box(fn(dot) {
-      dot.width(view::Live::Is(Some(8.0))).height(view::Live::Is(Some(8.0))).radius(view::Live::Is(4.0)).ground(view::Live::By(ui_muted)).alpha(view::Live::By(fn() { note_breath(dot) })) |> ignore
-    })
-    |> ignore
-  })
-  |> ignore
+  desktop_ui::AnimatedGlyph(parent, name="progress-ring", size=16.0, active=fn() { true }, ink=desktop_ui::Ink::Secondary) |> ignore
   words(parent, title, 13.0, ui_text, weight=500).grow(view::Live::Is(1.0)).shrink(view::Live::Is(1.0)).min_width(view::Live::Is(Some(0.0))).allow_ellipsis(view::Live::Is(true))
   |> ignore
-  icon_button(parent, fn() { "close" }, fn() { t("关闭") }, close, w=28.0, h=28.0, size=12.0) |> ignore}
-
-fn note_breath(v : view::View) -> Double {
-  if motion_off() {
-    return 0.8
-  }
-  let k = v.cycle_resident(1400.0)
-  0.775 + 0.225 * dmath::cos(k * 2.0 * 3.141592653589793)}
+  icon_button(parent, fn() { "close" }, fn() { t("关闭") }, close, w=28.0, h=28.0, size=12.0) |> ignore
+}
 
 #derive(Eq)
 struct NoteAsk {
@@ -200,6 +198,7 @@ fn note_ask_height(a : NoteAsk) -> Double {
 fn note_popup_window(wid : Int, root : view::View) -> Unit {
   root.tree.hand_over_presses(false)
   ui::set_tree_theme(sf_ui_theme_popup)
+  sr_provide_suite(root)
   root.ground(view::Live::By(c_s2)) |> ignore
   let gone = fn() {
     match inproc_note_ask.untracked() {
@@ -272,6 +271,7 @@ fn note_window(root : view::View) -> Unit {
   root.tree.hand_over_presses(false)
   ui::set_tree_theme(sf_ui_theme_popup)
   load_prefs()
+  sr_provide_suite(root)
   ask_system(root)
   keep_theme(root)
   load_settings()

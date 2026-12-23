@@ -1,3 +1,5 @@
+import "desktop_tokens"
+import "desktop_ui"
 import "motion"
 import "signals"
 import "ui"
@@ -131,7 +133,7 @@ fn clip_card(parent : view::View, name : String) -> Unit {
         |> ignore
         o.box(fn(c) {
           c.width(view::Live::Is(Some(40.0))).height(view::Live::Is(Some(40.0))).radius(view::Live::Is(20.0)).ground(view::Live::Is(0xFFFFFFE6L)).lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::Middle)) |> ignore
-          sf_icon_node(c, "play", 18.0, view::Live::Is(0x0F1011FFL)) |> ignore
+          sf_icon_node(c, "play", 18.0, view::Live::Is(0x0F1011FFL), optical=desktop_tokens::Optical::Auto) |> ignore
         })
         |> ignore
       })
@@ -192,6 +194,7 @@ fn clip_card(parent : view::View, name : String) -> Unit {
   |> ignore}
 
 fn library_layer(root : view::View) -> Unit {
+  sr_provide_suite(root)
   root.box(fn(o) {
     o.over(view::Live::Is(true)).over_all(view::Live::By(fn() { library_open.get() })).padding(view::Live::Is((0.0, title_h() + 1.0, 0.0, 0.0))) |> ignore
     o.show(fn() { library_open.get() }, fn(page) {
@@ -207,14 +210,14 @@ fn library_layer(root : view::View) -> Unit {
       }, fn(b, empty) {
         b.grow(view::Live::Is(1.0)) |> ignore
         if empty {
-          b.lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::Middle)).gap(view::Live::Is(12.0)) |> ignore
-          sf_icon_node(b, "clips", 32.0, view::Live::By(ui_subtle)) |> ignore
-          words(b, fn() { t("还没有保存的片段") }, 15.0, ui_text, weight=600) |> ignore
-          words(b, fn() { t("在回放里按 C 选取一段，按 Enter 保存，就会出现在这里。") }, 13.0, ui_muted) |> ignore
-          b.box(fn(pad) {
-            pad.padding(view::Live::Is((0.0, 4.0, 0.0, 0.0))) |> ignore
-            text_button(pad, fn() { t("回到回放") }, fn() { library_open.set(false) }) |> ignore
-          })
+          b.lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::Middle)) |> ignore
+          desktop_ui::EmptyState(
+            b,
+            glyph="clapperboard",
+            title=fn() { t("还没有保存的片段") },
+            description=fn() { t("在回放里按 C 选取一段，按 Enter 保存，就会出现在这里。") },
+            primary=desktop_ui::NoticeAction::new(fn() { t("回到回放") }, fn() { library_open.set(false) }),
+          )
           |> ignore
         } else {
           b.gap(view::Live::Is(28.0)) |> ignore
@@ -251,16 +254,12 @@ fn library_layer(root : view::View) -> Unit {
           let can_next = fn() { library_page.get() + 1 < pages() }
           icon_button(b, fn() { "chevron-left" }, fn() { t("上一页") }, fn() {
             library_page.set(imax(0, library_page.untracked() - 1))
-          })
-          .alpha(view::Live::By(fn() { if can_prev() { 1.0 } else { 0.35 } }))
-          .presses(view::Live::By(can_prev))
+          }, disabled=fn() { !can_prev() })
           |> ignore
           words(b, fn() { "\{library_page.get() + 1} / \{pages()}" }, 12.0, ui_muted) |> ignore
           icon_button(b, fn() { "chevron-right" }, fn() { t("下一页") }, fn() {
             library_page.set(imin(signals::untracked(pages) - 1, library_page.untracked() + 1))
-          })
-          .alpha(view::Live::By(fn() { if can_next() { 1.0 } else { 0.35 } }))
-          .presses(view::Live::By(can_next))
+          }, disabled=fn() { !can_next() })
           |> ignore
         }, at_once=true)
       })
@@ -439,7 +438,7 @@ fn clip_player_layer(root : view::View) -> Unit {
             })
             |> ignore
             let (copied, copied_lately) = row.holds_for(1600.0, later=true)
-            icon_button(row, fn() { if copied_lately() { "check" } else { "copy" } }, fn() { t("复制") }, fn() {
+            icon_turn_button(row, desktop_ui::IconTurn::CopyCheck(copied_lately), fn() { t("复制") }, fn() {
               rp_copy_file_then(path, fn(ok) {
                 if ok {
                   copied()
@@ -508,14 +507,12 @@ fn clip_player_layer(root : view::View) -> Unit {
               let after = beside(1)
               row.box(fn(b) {
                 b.row(view::Live::Is(true)).margin(view::Live::Is((-6.0, 0.0, 0.0, 0.0))) |> ignore
-                let k = icon_button(b, fn() { "skip-back" }, fn() { t("上一个片段") }, fn() { clip_go_beside(-1) }, stage=true, shortcut="clip-before")
-                k.alpha(view::Live::By(fn() { if before() { 1.0 } else { 0.3 } })).presses(view::Live::By(before)) |> ignore
+                icon_button(b, fn() { "skip-back" }, fn() { t("上一个片段") }, fn() { clip_go_beside(-1) }, stage=true, shortcut="clip-before", disabled=fn() { !before() }) |> ignore
               })
               |> ignore
               play_button(row, toggle, playing=fn() { clip_view_playing.get() }, stage=true)
               row.box(fn(b) {
-                let k = icon_button(b, fn() { "skip-forward" }, fn() { t("下一个片段") }, fn() { clip_go_beside(1) }, stage=true, shortcut="clip-after")
-                k.alpha(view::Live::By(fn() { if after() { 1.0 } else { 0.3 } })).presses(view::Live::By(after)) |> ignore
+                icon_button(b, fn() { "skip-forward" }, fn() { t("下一个片段") }, fn() { clip_go_beside(1) }, stage=true, shortcut="clip-after", disabled=fn() { !after() }) |> ignore
               })
               |> ignore
               row.box(fn(time) {

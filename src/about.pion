@@ -1,4 +1,5 @@
 import "codec"
+import "desktop_ui"
 import "signals"
 import "view"
 
@@ -157,7 +158,11 @@ fn link_row(parent : view::View, first : Bool, icon : String, label : () -> Stri
   if !first {
     rule(parent, hair)
   }
-  pressable(parent, label, press, fn(b) {
+  let done = signals::signal(0)
+  pressable(parent, label, fn() {
+    done.set(done.untracked() + 1)
+    press()
+  }, fn(b) {
     let (hand, _) = answer(b)
     b.scale(view::Live::Is(1.0)) |> ignore
     b
@@ -181,25 +186,16 @@ fn link_row(parent : view::View, first : Bool, icon : String, label : () -> Stri
         |> ignore
       })
       |> ignore
-    } else if icon == "envelope" {
-      b.box(fn(g) {
-        g
-        .width(view::Live::Is(Some(16.0)))
-        .height(view::Live::Is(Some(16.0)))
-        .picture(view::Live::Is(Some(vector("M3.2 3.6h9.6a1.6 1.6 0 0 1 1.6 1.6v5.6a1.6 1.6 0 0 1-1.6 1.6H3.2a1.6 1.6 0 0 1-1.6-1.6V5.2a1.6 1.6 0 0 1 1.6-1.6ZM2.2 4.6 7.2 8.5Q8 9.1 8.8 8.5L13.8 4.6", 16.0, 16.0, stroke=1.4))))
-        .tint(view::Live::By(ui_muted))
-        |> ignore
-      })
-      |> ignore
     } else {
-      sf_icon_node(b, icon, 16.0, view::Live::By(ui_muted)) |> ignore
+      desktop_ui::AnimatedGlyph(b, name=sr_icon_name(icon), size=16.0, done=fn() { done.get() }, brisk=true, ink=desktop_ui::Ink::Secondary) |> ignore
     }
     words(b, label, 13.0, ui_text) |> ignore
     words(b, note, 12.0, ui_subtle) |> ignore
     spring(b)
-    sf_icon_node(b, if external { "external" } else { "chevron-right" }, 14.0, view::Live::By(ui_subtle)) |> ignore
+    desktop_ui::AnimatedGlyph(b, name=if external { "external-link" } else { "chevron-right" }, size=14.0, done=fn() { done.get() }, brisk=true, ink=desktop_ui::Ink::Tertiary) |> ignore
   })
-  |> ignore}
+  |> ignore
+}
 
 fn app_logo(parent : view::View, size : Double) -> Unit {
   parent.box(fn(l) {
@@ -253,13 +249,7 @@ fn about_page(p : view::View) -> Unit {
   })
   |> ignore
   if is_mac() || rp_packaged() != 1 {
-    p.box(fn(card) {
-      card
-      .radius(view::Live::Is(10.0))
-      .ground(view::Live::By(fn() { tone(c_s2(), 0xF4F5F7FFL) }))
-      .edge(view::Live::By(fn() { if is_dark() { (0.0, 0L) } else { (1.0, 0x00000014L) } }))
-      .clips(view::Live::Is(true))
-      |> ignore
+    desktop_ui::WellGroup(p, children=fn(card) {
       setting_row(card, true, fn() { t("版本更新") }, update_note_words, fn(c) {
         c.row(view::Live::Is(true)).gap(view::Live::Is(6.0)).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
         let busy = fn() {
@@ -274,8 +264,7 @@ fn about_page(p : view::View) -> Unit {
             rp_launch(cstr(site_url + "/changelog" + (if is_english() { "?lang=en" } else { "" }))) |> ignore
           }, ghost=true, small=true) |> ignore
         }) |> ignore
-        let act_btn = text_button(c, update_action_words, update_action_pressed, small=true)
-        act_btn.alpha(view::Live::By(fn() { if busy() { 0.45 } else { 1.0 } })).presses(view::Live::By(fn() { !busy() })) |> ignore
+        text_button(c, update_action_words, update_action_pressed, small=true, disabled=busy) |> ignore
       })
       if rp_install_kind() == 1 {
         toggle_row(card, false, fn() { t("自动更新") }, fn() { t("每天检查一次，空闲时在后台静默下载并更新") }, fn() { sets().auto_update }, fn(v) {
@@ -286,13 +275,7 @@ fn about_page(p : view::View) -> Unit {
     |> ignore
   }
   sponsor_card(p)
-  p.box(fn(card) {
-    card
-    .radius(view::Live::Is(10.0))
-    .ground(view::Live::By(fn() { tone(c_s2(), 0xF4F5F7FFL) }))
-    .edge(view::Live::By(fn() { if is_dark() { (0.0, 0L) } else { (1.0, 0x00000014L) } }))
-    .clips(view::Live::Is(true))
-    |> ignore
+  desktop_ui::WellGroup(p, children=fn(card) {
     link_row(card, true, "file-text", fn() { t("更新日志") }, fn() {
       rp_launch(cstr(site_url + "/changelog" + (if is_english() { "?lang=en" } else { "" }))) |> ignore
     }, external=true)

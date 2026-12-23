@@ -1,4 +1,5 @@
-import "pixels"
+import "desktop_tokens"
+import "desktop_ui"
 import "signals"
 import "ui"
 import "view"
@@ -57,22 +58,14 @@ fn wrapped(parent : view::View, text : () -> String, size : Double, line : Doubl
 fn room(parent : view::View, h : Double) -> Unit {
   parent.box(fn(r) { r.height(view::Live::Is(Some(h))) |> ignore }) |> ignore}
 
-fn consent_glyph(name : String) -> pixels::Vector {
-  let paths = match name {
-    "screen" =>
-      [
-        ("M3 2.5h10a1.5 1.5 0 0 1 1.5 1.5v5.5a1.5 1.5 0 0 1-1.5 1.5H3a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 3 2.5z", 1.5),
-        ("M5.5 13.5h5M8 11v2.5", 1.5),
-      ]
-    "disk" =>
-      [
-        ("M2.5 4.5a5.5 2 0 1 0 11 0a5.5 2 0 1 0-11 0z", 1.5),
-        ("M2.5 4.5v7c0 1.1 2.5 2 5.5 2c3 0 5.5-0.9 5.5-2v-7M2.5 8c0 1.1 2.5 2 5.5 2c3 0 5.5-0.9 5.5-2", 1.5),
-      ]
-    "pause" => [("M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0z", 1.5), ("M6.5 5.8v4.4M9.5 5.8v4.4", 1.5)]
-    _ => [("M8 1.8L3 3.6v4c0 3 2 5.3 5 6.6c3-1.3 5-3.6 5-6.6v-4z", 1.5)]
+fn consent_icon_name(name : String) -> String {
+  match name {
+    "screen" => "monitor"
+    "disk" => "hard-drive"
+    "pause" => "pause"
+    _ => "shield-check"
   }
-  vectors(16.0, 16.0, paths)}
+}
 
 fn consent_row(parent : view::View, first : Bool, glyph_name : String, title : () -> String, body : () -> String) -> Unit {
   if !first {
@@ -82,7 +75,7 @@ fn consent_row(parent : view::View, first : Bool, glyph_name : String, title : (
     r.row(view::Live::Is(true)).padding(view::Live::Is((14.0, 12.0, 14.0, 12.0))).gap(view::Live::Is(12.0)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
     r.box(fn(g) {
       g.padding(view::Live::Is((0.0, 2.0, 0.0, 0.0))) |> ignore
-      g.box(fn(p) { p.width(view::Live::Is(Some(16.0))).height(view::Live::Is(Some(16.0))).picture(view::Live::Is(Some(consent_glyph(glyph_name)))).tint(view::Live::By(ui_muted)) |> ignore }) |> ignore
+      desktop_ui::Glyph(g, name=consent_icon_name(glyph_name), size=16.0, ink=desktop_ui::Ink::Secondary) |> ignore
     })
     |> ignore
     r.box(fn(c) {
@@ -92,37 +85,22 @@ fn consent_row(parent : view::View, first : Bool, glyph_name : String, title : (
     })
     |> ignore
   })
-  |> ignore}
+  |> ignore
+}
 
 fn consent_button(parent : view::View, label : () -> String, press : () -> Unit, primary? : Bool, dot? : Bool) -> Unit {
   let primary = match primary { Some(__mbt_v) => __mbt_v, None => false }
   let dot = match dot { Some(__mbt_v) => __mbt_v, None => false }
-
-  pressable(parent, label, press, fn(b) {
-    let (hand, _) = answer(b)
-    b
-    .row(view::Live::Is(true))
-    .height(view::Live::Is(Some(32.0)))
-    .padding(view::Live::Is((16.0, 0.0, 16.0, 0.0)))
-    .gap(view::Live::Is(8.0))
-    .radius(view::Live::Is(8.0))
-    .lines_up(view::Live::Is(Some(view::Along::Middle)))
-    .edge(view::Live::By(fn() { if b.focus_shown() { (1.5, if primary { ui_subtle() } else { focus_ring() }) } else { (0.0, 0L) } }))
-    .ground(view::Live::By(fn() {
-      let h = hand.shown(b)
-      if primary {
-        mix(ui_accent(), ui_accent_hover(), h)
-      } else {
-        mix(clear(c_s3()), c_s3(), h)
-      }
-    }))
+  let kind = if primary { desktop_ui::ButtonKind::Ink } else { desktop_ui::ButtonKind::Ghost }
+  if dot {
+    desktop_ui::Button(parent, label~, on_press=press, kind~, size=desktop_ui::ButtonSize::M, lead=fn(at, _d, _ink) {
+      at.box(fn(d) { d.width(view::Live::Is(Some(8.0))).height(view::Live::Is(Some(8.0))).radius(view::Live::Is(4.0)).ground(view::Live::By(rec_red)) |> ignore }) |> ignore
+    })
     |> ignore
-    if dot {
-      b.box(fn(d) { d.width(view::Live::Is(Some(8.0))).height(view::Live::Is(Some(8.0))).radius(view::Live::Is(4.0)).ground(view::Live::By(rec_red)) |> ignore }) |> ignore
-    }
-    words(b, label, 13.0, fn() { if primary { ui_on_accent() } else { mix(ui_muted(), ui_text(), hand.shown(b)) } }, weight=500) |> ignore
-  })
-  |> ignore}
+  } else {
+    desktop_ui::Button(parent, label~, on_press=press, kind~, size=desktop_ui::ButtonSize::M) |> ignore
+  }
+}
 
 fn consent_choice(parent : view::View) -> Unit {
   let labels = fn() { [t("30 分钟"), t("1 小时"), t("2 小时"), t("4 小时")] }
@@ -147,10 +125,7 @@ fn consent_choice(parent : view::View) -> Unit {
     .ground(view::Live::By(fn() { mix(tone(c_s3(), c_s2()), tone(c_s4(), c_s3()), hand.shown(b)) }))
     |> ignore
     words(b, fn() { labels()[chosen()] }, 13.0, ui_text, weight=500) |> ignore
-    b.box(fn(c) {
-      c.width(view::Live::Is(Some(8.0))).height(view::Live::Is(Some(8.0))).picture(view::Live::Is(Some(vector("M1 2.5 4 5.5 7 2.5", 8.0, 8.0, stroke=1.5)))).tint(view::Live::By(ui_text)) |> ignore
-    })
-    |> ignore
+    desktop_ui::Glyph(b, name="chevron-down", size=12.0, ink=desktop_ui::Ink::Primary) |> ignore
   })
   key.v = Some(k)}
 
@@ -224,13 +199,7 @@ fn consent_sheet(root : view::View) -> Unit {
       card.box(fn(sc) {
         sc.max_height(view::Live::Is(Some(440.0))) |> ignore
         sc.scrolls(view::Scroll::new(), slop=ui::touch_slop(), bar=ui::tree_scroll_bar(), fn(body) {
-          body.box(fn(rows) {
-            rows
-            .radius(view::Live::Is(10.0))
-            .ground(view::Live::By(fn() { tone(c_s2(), 0xF4F5F7FFL) }))
-            .edge(view::Live::By(fn() { if is_dark() { (0.0, 0L) } else { (1.0, 0x00000014L) } }))
-            .clips(view::Live::Is(true))
-            |> ignore
+          desktop_ui::WellGroup(body, children=fn(rows) {
             consent_row(rows, true, "screen", fn() { t("录什么") }, fn() {
               t(if is_mac() {
                   "主屏幕的画面和系统声音。麦克风默认不录。还会记下每个时刻在前台的应用和各窗口的位置、标题，用来画时间线和按窗口导出。也会记下鼠标、键盘和手柄用得多频繁（只记次数，不记按了哪个键、点在哪里），在时间线上标出忙碌的时段。首次开始录制时，需要在「系统设置 › 隐私与安全性 › 屏幕与系统音频录制」中授予录制权限。"

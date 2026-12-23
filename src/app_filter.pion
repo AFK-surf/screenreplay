@@ -1,4 +1,6 @@
 import "collections"
+import "desktop_tokens"
+import "desktop_ui"
 import "motion"
 import "pixels"
 import "signals"
@@ -169,15 +171,7 @@ fn apps_key(parent : view::View) -> Unit {
     .laid_nowhere(view::Live::By(fn() { !has_segs() }))
     |> ignore
     b.show(fn() { !filter_on() }, fn(x) {
-      x.box(fn(g) {
-        g
-        .width(view::Live::Is(Some(16.0)))
-        .height(view::Live::Is(Some(16.0)))
-        .picture(view::Live::Is(Some(vector("M2.5 3h11L9.3 8.1v4.1L6.7 13.5V8.1Z", 16.0, 16.0, stroke=1.5))))
-        .tint(view::Live::By(ink))
-        |> ignore
-      })
-      |> ignore
+      desktop_ui::Glyph(x, name="filter", size=16.0, ink_by=ink) |> ignore
     }, at_once=true)
     |> ignore
     b.show(fn() { filter_on() }, fn(x) {
@@ -231,15 +225,7 @@ fn apps_key(parent : view::View) -> Unit {
         .lies_along(view::Live::Is(view::Lies::Middle))
         .ground(view::Live::By(fn() { mix(clear(c_s4()), c_s4(), h2.shown(c)) }))
         |> ignore
-        c.box(fn(g) {
-          g
-          .width(view::Live::Is(Some(10.0)))
-          .height(view::Live::Is(Some(10.0)))
-          .picture(view::Live::Is(Some(vector("M2.5 2.5l5 5M7.5 2.5l-5 5", 10.0, 10.0, stroke=1.4))))
-          .tint(view::Live::By(fn() { mix(ui_subtle(), ui_text(), h2.shown(c)) }))
-          |> ignore
-        })
-        |> ignore
+        desktop_ui::Glyph(c, name="close", size=10.0, ink_by=fn() { mix(ui_subtle(), ui_text(), h2.shown(c)) }) |> ignore
       })
       |> ignore
     }, at_once=true)
@@ -248,28 +234,12 @@ fn apps_key(parent : view::View) -> Unit {
   tip(k, fn() { t("按应用统计和过滤") })
   apps_anchor.v = Some(k.id())}
 
-fn tick_box(parent : view::View, on : () -> Bool) -> Unit {
+fn tick_box(parent : view::View, on : () -> Bool, by : view::View) -> Unit {
   parent.box(fn(c) {
-    c
-    .width(view::Live::Is(Some(16.0)))
-    .height(view::Live::Is(Some(16.0)))
-    .radius(view::Live::Is(4.0))
-    .lines_up(view::Live::Is(Some(view::Along::Middle)))
-    .lies_along(view::Live::Is(view::Lies::Middle))
-    .ground(view::Live::By(fn() { if on() { ui_accent() } else { 0L } }))
-    .edge(view::Live::By(fn() { if on() { (0.0, 0L) } else { (1.5, ui_subtle()) } }))
-    |> ignore
-    c.show(on, fn(g) {
-      g
-      .width(view::Live::Is(Some(11.0)))
-      .height(view::Live::Is(Some(11.0)))
-      .picture(view::Live::Is(Some(vector("M2.3 5.8l2.2 2.2 4.3-4.6", 11.0, 11.0, stroke=1.8))))
-      .tint(view::Live::By(ui_on_accent))
-      |> ignore
-    }, at_once=true)
-    |> ignore
+    desktop_ui::check_box(c, chosen=on, by~) |> ignore
   })
-  |> ignore}
+  |> ignore
+}
 
 fn shell_process(process : String, name : String) -> Bool {
   let p = str_to_ascii_lower(process)
@@ -341,7 +311,7 @@ fn app_row(parent : view::View, name : String, process : String, ms_get : () -> 
       .gap(view::Live::Is(10.0))
       .lines_up(view::Live::Is(Some(view::Along::Middle)))
       |> ignore
-      tick_box(top, fn() { app_filter.get().contains(name) })
+      tick_box(top, fn() { app_filter.get().contains(name) }, b)
       app_icon(top, process, size=16.0)
       top.box(fn(n) {
         n.grow(view::Live::Is(1.0)).basis(view::Live::Is(Some(0.0))).cuts(view::Live::Is(true)).min_width(view::Live::Is(Some(0.0))) |> ignore
@@ -399,7 +369,7 @@ fn apps_layer(root : view::View) -> Unit {
         true
       })
       |> ignore
-      m.box(fn(panel) {
+      desktop_ui::Surface(m, kind=desktop_ui::SurfaceKind::Floating, radius=desktop_ui::SurfaceRadius::R(desktop_tokens::r_ml), lift=desktop_ui::SurfaceLift::Overlay, children=fn(panel) {
         let open = motion::NodeWay::new(0.0)
         open.go_ms(panel, 1.0, if motion_off_now() { 1.0 } else { 120.0 })
         panel
@@ -407,10 +377,6 @@ fn apps_layer(root : view::View) -> Unit {
         .scale(view::Live::By(fn() { if motion_off() { 1.0 } else { 0.96 + 0.04 * open.shown(panel) } }), about=view::Pivot::At(1.0, 1.0))
         .width(view::Live::Is(Some(384.0)))
         .padding(view::Live::Is((6.0, 10.0, 6.0, 8.0)))
-        .ground(view::Live::By(c_s1))
-        .radius(view::Live::Is(10.0))
-        .edge(view::Live::By(fn() { (1.0, hair2()) }))
-        .shadow(view::Live::By(fn() { (32.0, 12.0, sheet_shadow()) }))
         .presses(view::Live::Is(true))
         |> ignore
         match apps_anchor.v {

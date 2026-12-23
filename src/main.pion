@@ -1,3 +1,5 @@
+import "desktop_tokens"
+import "desktop_ui"
 import "hostapi"
 import "host"
 import "signals"
@@ -340,10 +342,13 @@ fn picture(parent : view::View) -> Unit {
         |> ignore
       } else {
         b.show(fn() { !awaiting_first_show.get() }, fn(e) {
-          e.lines_up(view::Live::Is(Some(view::Along::Middle))).gap(view::Live::Is(8.0)) |> ignore
-          sf_icon_node(e, "monitor", 32.0, view::Live::By(ui_subtle)) |> ignore
-          words(e, fn() { t("还没有录像") }, 15.0, ui_text, weight=600) |> ignore
-          words(e, fn() { t("后台录制开始后，最近的录像会出现在这里") }, 12.0, ui_subtle) |> ignore
+          desktop_ui::EmptyState(
+            e,
+            glyph="monitor",
+            title=fn() { t("还没有录像") },
+            description=fn() { t("后台录制开始后，最近的录像会出现在这里") },
+          )
+          |> ignore
         }, at_once=true)
         |> ignore
       }
@@ -368,16 +373,14 @@ fn controls(parent : view::View) -> Unit {
           window_bar(b)
         } else {
           capsule(b, fn(b) {
-          icon_button(b, fn() {
-              match the_root.v {
-                Some(r) if mark_at_playhead(r) is Some(_) => "bookmark-on"
-                _ => "bookmark"
-              }
-            }, fn() {
-              match the_root.v {
-                Some(r) if mark_at_playhead(r) is Some(_) => t("移除这里的标记")
-                _ => t("在当前位置加标记")
-              }
+          let marked = fn() {
+            match the_root.v {
+              Some(r) if mark_at_playhead(r) is Some(_) => true
+              _ => false
+            }
+          }
+          icon_turn_button(b, desktop_ui::IconTurn::Bookmark(marked), fn() {
+              if marked() { t("移除这里的标记") } else { t("在当前位置加标记") }
             }, fn() {
               match the_root.v {
                 Some(r) => toggle_marker(r)
@@ -454,9 +457,7 @@ fn controls(parent : view::View) -> Unit {
                 } else {
                   clip_redo() |> ignore
                 }
-              }, shortcut=name)
-              .alpha(view::Live::By(fn() { if can() { 1.0 } else { 0.35 } }))
-              .presses(view::Live::By(can))
+              }, shortcut=name, disabled=fn() { !can() })
               |> ignore
             }
           })
@@ -545,16 +546,14 @@ fn speed_key(parent : view::View, now? : () -> Double, set? : (Double) -> Unit, 
       }
     }, weight=500)
     |> ignore
-    b.box(fn(c) {
-      c.width(view::Live::Is(Some(10.0))).height(view::Live::Is(Some(10.0))).picture(view::Live::Is(Some(vector("M2.5 3.75 5 6.25 7.5 3.75", 10.0, 10.0, stroke=1.25)))).tint(view::Live::By(fn() {
-        if strong() {
-          ui_on_accent()
-        } else if stage {
-          mix(stage_subtle, stage_muted, hand.shown(b))
-        } else {
-          mix(ui_subtle(), ui_muted(), hand.shown(b))
-        }
-      })) |> ignore
+    desktop_ui::Glyph(b, name="chevron-down", size=12.0, ink_by=fn() {
+      if strong() {
+        ui_on_accent()
+      } else if stage {
+        mix(stage_subtle, stage_muted, hand.shown(b))
+      } else {
+        mix(ui_subtle(), ui_muted(), hand.shown(b))
+      }
     })
     |> ignore
   })
@@ -591,20 +590,9 @@ fn zoom_key(parent : view::View) -> Unit {
     .ground(view::Live::By(fn() { mix(clear(c_hover()), c_hover(), hand.shown(b)) }))
     .laid_nowhere(view::Live::By(fn() { !has_segs() }))
     |> ignore
-    b.box(fn(g) {
-      g
-      .width(view::Live::Is(Some(16.0)))
-      .height(view::Live::Is(Some(16.0)))
-      .picture(view::Live::Is(Some(vectors(16.0, 16.0, [("M2.5 7.2a4.7 4.7 0 1 0 9.4 0a4.7 4.7 0 1 0-9.4 0z", 1.5), ("M10.6 10.6 13.5 13.5", 1.5)]))))
-      .tint(view::Live::By(ink))
-      |> ignore
-    })
-    |> ignore
+    desktop_ui::Glyph(b, name="search", size=14.0, ink_by=ink) |> ignore
     words(b, fn() { view_len_words(view_len()) }, 12.0, ink, weight=500) |> ignore
-    b.box(fn(c) {
-      c.width(view::Live::Is(Some(8.0))).height(view::Live::Is(Some(8.0))).picture(view::Live::Is(Some(vector("M1.5 3 4 5.5 6.5 3", 8.0, 8.0, stroke=1.25)))).tint(view::Live::By(ink)) |> ignore
-    })
-    |> ignore
+    desktop_ui::Glyph(b, name="chevron-down", size=12.0, ink_by=ink) |> ignore
   })
   tip(k, zoom_tip)
   key.v = Some(k)}
@@ -881,6 +869,7 @@ fn make_window(root : view::View) -> Unit {
   // Must set theme after tree creation; pre-run theme is overwritten when the window is constructed.
   ui::set_tree_theme(sf_ui_theme_main)
   load_prefs()
+  sr_provide_suite(root)
   ask_system(root)
   keep_theme(root)
   index_start()

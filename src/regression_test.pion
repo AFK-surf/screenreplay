@@ -1,3 +1,6 @@
+import "desktop_audit"
+import "desktop_tokens"
+import "desktop_ui"
 import "signals"
 import "ui"
 import "view"
@@ -753,4 +756,58 @@ test "right-click menu keeps long app names and right-edge panel inside bounds" 
   }
   close_menu()
   t.dispose()
+}
+
+test "invar suite, animated icons, IconTurn morphs, and idle quietness" {
+  test_reset_fixture()
+  still_motion.set(false)
+  let icon_style_seen : signals::Ref[Option[desktop_tokens::IconStyle]] = signals::ref_new(None)
+  let t = ui::Tester::tree(fn(root : view::View) {
+    the_root.v = Some(root)
+    ui::set_tree_theme(sf_ui_theme_now)
+    sr_provide_suite(root)
+    icon_style_seen.v = Some(desktop_tokens::icon_style(root))
+    settings_open.set(true)
+    settings_page.set(3)
+    settings_dialog(root)
+  }, w=1440.0, h=900.0)
+  t.frame()
+  assert_true(icon_style_seen.v == Some(desktop_tokens::IconStyle::Invar), "suite must use IconStyle::Invar")
+  assert_true(t.find("主题").is_some(), "appearance settings visible")
+  appearance.set("light")
+  t.frame(ms=120.0)
+  t.frame(ms=400.0)
+  assert_eq_int(desktop_audit::host_frames_over(t, 500.0), 0, "settings dialog must be idle at rest after SunMoon morph")
+  appearance.set("dark")
+  t.frame(ms=500.0)
+  t.dispose()
+
+  let t2 = ui::Tester::tree(fn(root : view::View) {
+    the_root.v = Some(root)
+    ui::set_tree_theme(sf_ui_theme_now)
+    sr_provide_suite(root)
+    let _ = root.box(fn(row) {
+      row.row(view::Live::Is(true)).gap(view::Live::Is(8.0)).padding(view::Live::Is((16.0, 16.0, 16.0, 16.0))) |> ignore
+      play_button(row, fn() { want_play.set(!want_play.untracked()) })
+      let marked = signals::signal(false)
+      icon_turn_button(row, desktop_ui::IconTurn::Bookmark(fn() { marked.get() }), fn() { "书签" }, fn() { marked.set(!marked.untracked()) }) |> ignore
+      icon_button(row, fn() { "back-15" }, fn() { "后退 15 秒" }, fn() { () }) |> ignore
+    })
+  }, w=400.0, h=120.0)
+  t2.frame()
+  let play_btn = t2.get(view::Role::Button, label="播放")
+  t2.tap(play_btn.rect.0 + play_btn.rect.2 * 0.5, play_btn.rect.1 + play_btn.rect.3 * 0.5)
+  t2.frame(ms=80.0)
+  assert_true(want_play.untracked(), "play button toggled want_play")
+  assert_true(t2.query(view::Role::Button, label="暂停").is_some(), "play button label updated to pause")
+  t2.frame(ms=500.0)
+  assert_eq_int(desktop_audit::host_frames_over(t2, 500.0), 0, "PlayPause settles idle at rest")
+  let back_btn = t2.get(view::Role::Button, label="后退 15 秒")
+  t2.tap(back_btn.rect.0 + back_btn.rect.2 * 0.5, back_btn.rect.1 + back_btn.rect.3 * 0.5)
+  t2.frame(ms=100.0)
+  assert_true(desktop_audit::host_frames_over(t2, 200.0) > 0, "AnimatedGlyph rotate-ccw plays spin gesture on press")
+  t2.frame(ms=1000.0)
+  assert_eq_int(desktop_audit::host_frames_over(t2, 500.0), 0, "AnimatedGlyph settles idle after spin")
+  want_play.set(false)
+  t2.dispose()
 }
