@@ -151,3 +151,4 @@ final class ScreenReplayMacTests: XCTestCase {
     XCTAssertEqual(stats120.pctNear60Hz, 0.0)
   }
 }
+// (verification only: runs the macOS job)

@@ -118,7 +118,24 @@ public sealed class SegmentStore(string folder)
     public int PruneRecorded(TimeSpan keep)
     {
         var segments = List();
-        var keepFrom = KeepFrom(segments, keep);
+        var keepMs = Math.Max(0.0, keep.TotalMilliseconds);
+        var accMs = 0.0;
+        var keepFrom = 0;
+        for (var i = segments.Count - 1; i >= 0; i--)
+        {
+            accMs += Math.Max(0.0, segments[i].DurationMs);
+            if (accMs >= keepMs)
+            {
+                keepFrom = i;
+                break;
+            }
+        }
+
+        if (accMs < keepMs)
+        {
+            return 0;
+        }
+
         var gone = 0;
         for (var i = 0; i < keepFrom; i++)
         {
@@ -143,7 +160,24 @@ public sealed class SegmentStore(string folder)
         }
 
         all.Sort((a, b) => a.Segment.StartUtc.CompareTo(b.Segment.StartUtc));
-        var keepFrom = KeepFrom(all.ConvertAll(x => x.Segment), keep);
+        var keepMs = Math.Max(0.0, keep.TotalMilliseconds);
+        var accMs = 0.0;
+        var keepFrom = 0;
+        for (var i = all.Count - 1; i >= 0; i--)
+        {
+            accMs += Math.Max(0.0, all[i].Segment.DurationMs);
+            if (accMs >= keepMs)
+            {
+                keepFrom = i;
+                break;
+            }
+        }
+
+        if (accMs < keepMs)
+        {
+            return 0;
+        }
+
         var gone = 0;
         for (var i = 0; i < keepFrom; i++)
         {
@@ -154,24 +188,6 @@ public sealed class SegmentStore(string folder)
         }
 
         return gone;
-    }
-
-    // The first segment to keep: counting back from the newest, the one whose recorded time reaches the budget is kept.
-    // 0 (nothing to delete) when all of them together are shorter than it.
-    private static int KeepFrom(IReadOnlyList<Segment> segments, TimeSpan keep)
-    {
-        var keepMs = Math.Max(0.0, keep.TotalMilliseconds);
-        var accMs = 0.0;
-        for (var i = segments.Count - 1; i >= 0; i--)
-        {
-            accMs += Math.Max(0.0, segments[i].DurationMs);
-            if (accMs >= keepMs)
-            {
-                return i;
-            }
-        }
-
-        return 0;
     }
 
     private bool DeleteSegment(Segment segment)
