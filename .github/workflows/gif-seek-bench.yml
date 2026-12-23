@@ -12,16 +12,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {gif: gamelong, plans: 'cold_end play'}
-          - {gif: gamelong, plans: 'back17'}
-          - {gif: gamelong, plans: 'drag_back'}
-          - {gif: game4, plans: 'cold_end back17 play random drag_fwd step_back drag_back hover_play'}
-          - {gif: desktop, plans: 'cold_end back17 play random drag_fwd step_back drag_back hover_play thumbs'}
-          - {gif: huge, plans: 'cold_end'}
+          - {gif: 'game4 gamelong', n: 0, plans: 'cold_end'}
+          - {gif: 'game4 gamelong', n: 1, plans: 'cold_end'}
+          - {gif: 'game4 gamelong', n: 2, plans: 'cold_end'}
+          - {gif: 'game4 gamelong', n: 3, plans: 'cold_end'}
+          - {gif: 'game4 gamelong', n: 4, plans: 'cold_end'}
+          - {gif: 'game4 gamelong', n: 5, plans: 'cold_end'}
     env:
       PLANS: ${{ matrix.plans }}
       # a: Pion ad7ef8e3 + gif 0.3.1, b: Pion f2fbd39e + gif 0.3.1, new: Pion f2fbd39e + gif 0.3.3
-      ARMS: old a b new
+      ARMS: old new
     steps:
       - uses: actions/checkout@v4
       - id: a
@@ -54,9 +54,9 @@ jobs:
           python repeat.py gifs/game.gif 4 gifs/game4.gif
           python repeat.py gifs/game.gif 10 gifs/gamelong.gif
           python repeat.py gifs/game.gif 20 gifs/huge.gif
-          (Get-CimInstance Win32_Processor).Name
-          python drive.py out.json 9 gifs/${{ matrix.gif }}.gif
+          (Get-CimInstance Win32_Processor).Name | Tee-Object cpu.txt
+          python drive.py out.json 9 gifs/game4.gif gifs/gamelong.gif gifs/desktop.gif
           if ($LASTEXITCODE) { exit 1 }
-          mkdir up -Force | Out-Null; Copy-Item out.json* up
+          mkdir up -Force | Out-Null; Copy-Item out.json,cpu.txt up
       - uses: actions/upload-artifact@v4
-        with: {name: "${{ matrix.gif }}-${{ strategy.job-index }}", path: up, retention-days: 1}
+        with: {name: "cold-${{ strategy.job-index }}", path: up, retention-days: 1}
