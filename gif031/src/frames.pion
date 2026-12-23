@@ -1,0 +1,413 @@
+///| Frame-by-frame GIF decoding with memory bounded by one canvas, not by the
+///| number of frames: scan the container once, then composite on demand.
+
+///| Position and metadata of one image in a GIF stream. No pixels are held.
+pub val struct GifFrameInfo {
+  ///| Byte offset of the image descriptor introducer (`0x2C`).
+  pub offset : Int
+  ///| Byte offset just after the image data terminator.
+  pub end : Int
+  pub left : Int
+  pub top : Int
+  pub width : Int
+  pub height : Int
+  pub interlaced : Bool
+  ///| Local color table entries at `offset + 10`, or 0 when the global table applies.
+  pub local_color_table_size : Int
+  ///| Raw delay in hundredths of a second. Players commonly replace very small values.
+  pub delay_cs : Int
+  pub disposal : DisposalMethod
+  pub user_input : Bool
+  pub transparent_index : Option[Int]
+}
+
+///| Immutable, `Send` table of contents of a GIF stream. It keeps the encoded
+///| bytes alive, so threads can share one index and run a decoder each.
+pub val struct GifFrameIndex {
+  priv data : ImmBytes
+  pub version : GifVersion
+  pub width : Int
+  pub height : Int
+  pub background_color_index : Int
+  pub pixel_aspect_ratio : Int
+  ///| Packed RGB triples, empty without a global color table.
+  pub global_color_table : ImmBytes
+  pub loop_count : LoopCount
+  ///| Every image whose blocks are complete, in stream order.
+  pub frames : ImmArray[GifFrameInfo]
+  ///| Why scanning stopped before the trailer or a clean end of data. `None` for an
+  ///| intact container. The frames before the damage stay listed and decodable.
+  pub damage : Option[GifError]
+}
+
+///| Errors from `GifFrameDecoder`.
+pub enum GifFrameError {
+  ///| The requested frame index is not in the index.
+  FrameOutOfRange(Int)
+  ///| The output buffer must hold exactly this many bytes.
+  BufferSize(Int)
+  ///| This frame is corrupt, so neither it nor any later frame can be composited.
+  Decode(Int, GifError)
+}
+
+///|
+#into
+pub fn GifFrameError::to_string(self : GifFrameError) -> String {
+  match self {
+    GifFrameError::FrameOutOfRange(index) => "GIF frame " + index.to_string() + " is out of range"
+    GifFrameError::BufferSize(want) => "GIF output buffer must hold " + want.to_string() + " bytes"
+    GifFrameError::Decode(index, error) => "GIF frame " + index.to_string() + ": " + gif_error_message(error)
+  }
+}
+
+///| Bytes needed to interpret any extension up to its generic sub-blocks: label,
+///| a full-size header block and one full-size sub-block.
+let extension_window : Int = 513
+
+///| Find the end of a sub-block chain, or `None` when the data ends first.
+fn sub_blocks_end(data : ImmBytes, start : Int) -> Option[Int] {
+  let mut pos = start
+  while pos < data.length() {
+    let size = data[pos].to_int()
+    if size == 0 { return Some(pos + 1) }
+    if size >= data.length() - pos { return None }
+    pos = pos + 1 + size
+  }
+  None
+}
+
+///| Offset of the first data sub-block of the image descriptor at `pos`, or `None`
+///| when the `n` bytes of input end before it. The descriptor, the local color
+///| table and the LZW minimum code size come first. Comparing the remaining length
+///| keeps the sum from overflowing near the largest input size.
+fn image_data_start(pos : Int, n : Int, colors : Int) -> Option[Int] {
+  let header = 11 + colors * 3
+  if n - pos <= header { None } else { Some(pos + header) }
+}
+
+///| Scan with the default limits. See `scan_frames_with_limits`.
+pub fn scan_frames(data : ImmBytes) -> Result[GifFrameIndex, GifError] {
+  scan_frames_with_limits(data, DecodeLimits::default())
+}
+
+///| Index every frame without decompressing pixels. An invalid header and an
+///| exceeded limit are errors. Damage after the header ends the scan and is
+///| reported in `GifFrameIndex.damage` beside the complete frames before it.
+///|
+///| `max_total_bytes` bounds the RGBA size of the canvas and of each frame
+///| rectangle here. It does not accumulate over the animation as in `decode`.
+pub fn scan_frames_with_limits(data : ImmBytes, limits : DecodeLimits) -> Result[GifFrameIndex, GifError] {
+  let n = data.length()
+  let head = Bytes::new(if n < 781 { n } else { 781 })
+  data.blit_to(head, 0, 0, head.length())
+  let (header, start) = parse_header_internal(head)?
+  let _ = check_canvas_limits(header.width, header.height, limits)?
+
+  let frames : Array[GifFrameInfo] = []
+  let gce = PendingGce::default()
+  let window = Bytes::new(extension_window)
+  let netscape_tag = "NETSCAPE2.0".to_bytes()
+  let animexts_tag = "ANIMEXTS1.0".to_bytes()
+  let mut loop_count = LoopCount::None
+  let mut damage : Option[GifError] = None
+  let mut pos = start
+  while pos < n {
+    let intro = data[pos].to_int()
+    if intro == 0x3B { break }
+    if intro == 0 {
+      pos = pos + 1
+      continue
+    }
+    if intro == 0x21 {
+      let label = pos + 1
+      let size = if n - label < extension_window { n - label } else { extension_window }
+      data.blit_to(window, label, 0, size)
+      match parse_extension_head(window, 0, size, gce, loop_count, netscape_tag, animexts_tag) {
+        Ok((next_loop, used)) => match sub_blocks_end(data, label + used) {
+          Some(end) => {
+            loop_count = next_loop
+            pos = end
+          }
+          None => {
+            damage = Some(GifError::UnexpectedEof("truncated extension"))
+            break
+          }
+        }
+        Err(error) => {
+          damage = Some(error)
+          break
+        }
+      }
+      continue
+    }
+    if intro != 0x2C {
+      damage = Some(GifError::InvalidBlock("unknown GIF block introducer: " + intro.to_string()))
+      break
+    }
+    if n - pos < 10 {
+      damage = Some(GifError::UnexpectedEof("truncated Image Descriptor"))
+      break
+    }
+    let width = data[pos + 5].to_int() | (data[pos + 6].to_int() << 8)
+    let height = data[pos + 7].to_int() | (data[pos + 8].to_int() << 8)
+    let pixels = width.to_int64() * height.to_int64()
+    if frames.length() >= limits.max_frames {
+      return Err(GifError::LimitExceeded("frame count exceeds max_frames"))
+    }
+    if width > limits.max_width || height > limits.max_height || pixels > limits.max_pixels.to_int64() {
+      return Err(GifError::LimitExceeded("frame dimensions exceed limits"))
+    }
+    if pixels * 4L > limits.max_total_bytes.to_int64() {
+      return Err(GifError::LimitExceeded("single frame RGBA size exceeds max_total_bytes"))
+    }
+    let packed = data[pos + 9].to_int()
+    let colors = if (packed & 0x80) != 0 { 2 << (packed & 7) } else { 0 }
+    let data_end = match image_data_start(pos, n, colors) {
+      Some(first) => sub_blocks_end(data, first)
+      None => None
+    }
+    match data_end {
+      Some(end) => {
+        frames.push(
+          GifFrameInfo::{
+            offset: pos,
+            end,
+            left: data[pos + 1].to_int() | (data[pos + 2].to_int() << 8),
+            top: data[pos + 3].to_int() | (data[pos + 4].to_int() << 8),
+            width,
+            height,
+            interlaced: (packed & 0x40) != 0,
+            local_color_table_size: colors,
+            delay_cs: gce.delay_cs,
+            disposal: gce.disposal,
+            user_input: gce.user_input,
+            transparent_index: if gce.has_trans { Some(gce.trans_index) } else { None },
+          },
+        )
+        reset_gce(gce)
+        pos = end
+      }
+      None => {
+        damage = Some(GifError::UnexpectedEof("truncated image data"))
+        break
+      }
+    }
+  }
+  Ok(
+    GifFrameIndex::{
+      data,
+      version: header.version,
+      width: header.width,
+      height: header.height,
+      background_color_index: header.background_color_index,
+      pixel_aspect_ratio: header.pixel_aspect_ratio,
+      global_color_table: header.global_color_table.to_imm(),
+      loop_count,
+      frames: frames.take_imm(),
+      damage,
+    },
+  )
+}
+
+///| Composites frames in stream order over one reused canvas. Working memory is
+///| the RGBA canvas, one frame of palette indices and one frame of encoded bytes.
+///| The first `RestoreToPrevious` frame adds a second canvas. `with_snapshot_budget`
+///| can keep more canvases to speed up seeking.
+pub struct GifFrameDecoder {
+  priv index : GifFrameIndex
+  priv scratch : LzwScratch
+  priv global_palette : Bytes
+  priv local_palette : Bytes
+  priv mut encoded : Bytes
+  priv mut indices : Bytes
+  priv mut canvas : Bytes
+  // A RestoreToPrevious frame is drawn here, which leaves `canvas` as it was.
+  priv mut overlay : Bytes
+  // The composited frame, or -1 before the first.
+  priv mut current : Int
+  // Frames between snapshots, or 0 without snapshots.
+  priv snapshot_step : Int
+  // Entry `i` is `canvas` as frame `(i + 1) * snapshot_step` left it.
+  priv snapshots : Array[Bytes]
+  // `canvas` was copied from a snapshot, so `overlay` does not show `current`.
+  priv mut restored : Bool
+}
+
+///| Create a decoder positioned before the first frame. Buffers grow on use.
+pub fn GifFrameDecoder::new(index : GifFrameIndex) -> GifFrameDecoder {
+  GifFrameDecoder::with_snapshot_budget(index, 0)
+}
+
+///| Create a decoder that also keeps copies of the canvas while it advances, so that
+///| seeking resumes at the nearest one instead of frame 0. The copies are spread
+///| evenly over the animation, allocated when first reached and never hold more than
+///| `max_bytes` bytes in total. A budget below `frame_bytes()` keeps none.
+pub fn GifFrameDecoder::with_snapshot_budget(index : GifFrameIndex, max_bytes : Int) -> GifFrameDecoder {
+  let global_palette = Bytes::new(1024)
+  let colors = index.global_color_table
+  fill_palette_1024(global_palette, colors.to_bytes(), 0, colors.length() / 3)
+  GifFrameDecoder::{
+    index,
+    scratch: LzwScratch::new(),
+    global_palette,
+    local_palette: Bytes::new(1024),
+    encoded: Bytes::new(0),
+    indices: Bytes::new(0),
+    canvas: Bytes::new(0),
+    overlay: Bytes::new(0),
+    current: -1,
+    snapshot_step: snapshot_step(index.frames.length(), index.width * index.height * 4, max_bytes),
+    snapshots: [],
+    restored: false,
+  }
+}
+
+///| Smallest spacing at which snapshots of `bytes` over `count` frames fit in
+///| `max_bytes`, or 0 when not even one fits.
+fn snapshot_step(count : Int, bytes : Int, max_bytes : Int) -> Int {
+  if bytes <= 0 || max_bytes < bytes { return 0 }
+  let slots = max_bytes / bytes
+  // Rounded up: multiples of the step below `count` number at most `slots`.
+  (count + slots) / (slots + 1)
+}
+
+///| Size in bytes of the RGBA8888 buffer the decoding methods fill.
+pub fn GifFrameDecoder::frame_bytes(self : GifFrameDecoder) -> Int {
+  self.index.width * self.index.height * 4
+}
+
+///| Go back to before the first frame and keep the buffers and snapshots.
+pub fn GifFrameDecoder::reset(self : GifFrameDecoder) -> Unit {
+  self.current = -1
+}
+
+///|
+fn is_restore_previous(frame : GifFrameInfo) -> Bool {
+  match frame.disposal {
+    DisposalMethod::RestoreToPrevious => true
+    _ => false
+  }
+}
+
+///| Decompress `frame` into `self.indices` and return its palette.
+fn GifFrameDecoder::unpack(self : GifFrameDecoder, frame : GifFrameInfo) -> Result[Bytes, GifError] {
+  let size = frame.end - frame.offset
+  if size > self.encoded.length() { self.encoded = Bytes::new(size) }
+  self.index.data.blit_to(self.encoded, frame.offset, 0, size)
+  let colors = frame.local_color_table_size
+  let palette = if colors > 0 {
+    fill_palette_1024(self.local_palette, self.encoded, 10, colors)
+    self.local_palette
+  } else if self.index.global_color_table.length() > 0 {
+    self.global_palette
+  } else {
+    return Err(GifError::MissingColorTable("frame has neither local nor global color table"))
+  }
+  let pixels = frame.width * frame.height
+  if pixels > self.indices.length() { self.indices = Bytes::new(pixels) }
+  let lzw = 10 + colors * 3
+  let (written, _) = lzw_decode_subblocks_into(
+    self.encoded, lzw + 1, self.encoded[lzw].to_int(), pixels, self.indices, self.scratch,
+  )?
+  if written < pixels {
+    return Err(GifError::UnexpectedEof("LZW stream ended before filling frame"))
+  }
+  Ok(palette)
+}
+
+///| Composite the frame after `self.current`. On error nothing changes.
+fn GifFrameDecoder::advance(self : GifFrameDecoder) -> Result[Unit, GifFrameError] {
+  let k = self.current + 1
+  let frame = self.index.frames[k]
+  let palette = match self.unpack(frame) {
+    Ok(value) => value
+    Err(error) => return Err(GifFrameError::Decode(k, error))
+  }
+  let w = self.index.width
+  let h = self.index.height
+  let bytes = self.frame_bytes()
+  if self.canvas.length() == 0 { self.canvas = Bytes::new(bytes) }
+  if k == 0 {
+    clear_rect_rgba(self.canvas, w, h, 0, 0, w, h)
+  } else {
+    let last = self.index.frames[k - 1]
+    match last.disposal {
+      DisposalMethod::RestoreToBackground =>
+      clear_rect_rgba(self.canvas, w, h, last.left, last.top, last.width, last.height)
+      _ => ()
+    }
+  }
+  let target = if is_restore_previous(frame) {
+    if self.overlay.length() == 0 { self.overlay = Bytes::new(bytes) }
+    self.canvas.blit_to(self.overlay, 0, 0, bytes)
+    self.overlay
+  } else {
+    self.canvas
+  }
+  let (has_trans, trans_index) = match frame.transparent_index {
+    Some(value) => (true, value)
+    None => (false, 0)
+  }
+  composite_frame(
+    target, w, h, self.indices, frame.left, frame.top, frame.width, frame.height,
+    frame.interlaced, palette, has_trans, trans_index,
+  )
+  self.current = k
+  self.restored = false
+  self.keep_snapshot()
+  Ok(())
+}
+
+///| Copy the canvas when `self.current` is the next snapshot position.
+fn GifFrameDecoder::keep_snapshot(self : GifFrameDecoder) -> Unit {
+  let step = self.snapshot_step
+  if step == 0 || self.current != (self.snapshots.length() + 1) * step { return }
+  let bytes = self.frame_bytes()
+  let copy = Bytes::new(bytes)
+  self.canvas.blit_to(copy, 0, 0, bytes)
+  self.snapshots.push(copy)
+}
+
+///| Prepare to advance to frame `k` from the closest state that leads there: the
+///| current frame, a snapshot or the start of the stream.
+fn GifFrameDecoder::seek_start(self : GifFrameDecoder, k : Int) -> Unit {
+  // A `RestoreToPrevious` frame shows `overlay`, which snapshots do not hold. It has
+  // to be drawn again from an earlier one.
+  let redraw = is_restore_previous(self.index.frames[k])
+  if k < self.current || (k == self.current && redraw && self.restored) { self.reset() }
+  let step = self.snapshot_step
+  if step == 0 { return }
+  let mut slot = (if redraw { k - 1 } else { k }) / step
+  if slot > self.snapshots.length() { slot = self.snapshots.length() }
+  if slot < 1 || slot * step <= self.current { return }
+  self.snapshots[slot - 1].blit_to(self.canvas, 0, 0, self.frame_bytes())
+  self.current = slot * step
+  self.restored = true
+}
+
+///| Composite the next frame into `rgba` and return its index, or `None` after the
+///| last one. `rgba` must be `frame_bytes()` long. The pixels equal those of the
+///| same frame from `decode`. A corrupt frame yields the same error on every call.
+pub fn GifFrameDecoder::next_frame_into(self : GifFrameDecoder, rgba : Bytes) -> Result[Option[Int], GifFrameError] {
+  let k = self.current + 1
+  if k >= self.index.frames.length() { return Ok(None) }
+  self.decode_frame_into(k, rgba)?
+  Ok(Some(k))
+}
+
+///| Composite frame `k` into `rgba`, which must be `frame_bytes()` long.
+///|
+///| Each frame builds on the ones before it. Moving forward decodes every frame in
+///| between, and moving backward starts over from frame 0, so a call costs up to
+///| `k + 1` frame decodes. Snapshots of frames already composited shorten both, see
+///| `with_snapshot_budget`. Repeating the current frame only copies it.
+pub fn GifFrameDecoder::decode_frame_into(self : GifFrameDecoder, k : Int, rgba : Bytes) -> Result[Unit, GifFrameError] {
+  if k < 0 || k >= self.index.frames.length() { return Err(GifFrameError::FrameOutOfRange(k)) }
+  let bytes = self.frame_bytes()
+  if rgba.length() != bytes { return Err(GifFrameError::BufferSize(bytes)) }
+  self.seek_start(k)
+  while self.current < k { self.advance()? }
+  let shown = if is_restore_previous(self.index.frames[k]) { self.overlay } else { self.canvas }
+  shown.blit_to(rgba, 0, 0, bytes)
+  Ok(())
+}

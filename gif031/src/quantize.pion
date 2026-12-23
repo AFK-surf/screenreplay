@@ -1,0 +1,204 @@
+///| Indexed pixels and their packed RGB color table.
+pub val struct QuantizedPixels {
+  pub color_table : ImmBytes
+  pub indices : ImmBytes
+  pub transparent_index : Option[Int]
+}
+
+///| Quantize straight-alpha RGBA8888 pixels to at most `max_colors` entries.
+///| Alpha below 128 maps to one transparent entry; all other pixels become opaque.
+///| RGB is exact when the distinct colors fit. Otherwise weighted median cut
+///| partitions a five-bit-per-channel histogram and averages the original RGB values.
+pub fn quantize_rgba(rgba : Bytes, max_colors : Int) -> Result[QuantizedPixels, GifEncodeError] {
+  if max_colors < 1 || max_colors > 256 {
+    return Err(GifEncodeError::InvalidInput("palette budget must be in 1..256"))
+  }
+  if rgba.length() == 0 || rgba.length() % 4 != 0 {
+    return Err(GifEncodeError::InvalidInput("RGBA input must contain whole pixels"))
+  }
+  let count = rgba.length() / 4
+  let mut reserved = 0
+  let mut opaque = false
+  for i in 0..<count {
+    if rgba[4 * i + 3].to_int() < 128 { reserved = 1 } else { opaque = true }
+    if reserved == 1 && opaque { break }
+  }
+  if opaque && max_colors == reserved {
+    return Err(GifEncodeError::InvalidInput("palette budget cannot hold opaque and transparent colors"))
+  }
+  let indices = Bytes::new(count)
+  let palette = Bytes::new(max_colors * 3)
+  let transparent = if reserved == 1 { Some(0) } else { None }
+  let exact = quantize_exact(rgba, max_colors, reserved, palette, indices)
+  let used = if exact >= 0 {
+    exact
+  } else {
+    quantize_median_cut(rgba, max_colors, reserved, palette, indices)
+  }
+  Ok(QuantizedPixels::{ color_table: palette.slice(0, used * 3).take_imm(), indices: indices.take_imm(), transparent_index: transparent })
+}
+
+///| Keep exact RGB for small palettes, in order of first occurrence.
+fn quantize_exact(rgba : Bytes, limit : Int, reserved : Int, palette : Bytes, indices : Bytes) -> Int {
+  let colors : Map[Int, Int] = Map::new()
+  let mut used = reserved
+  for i in 0..<indices.length() {
+    let pos = i * 4
+    if rgba[pos + 3].to_int() < 128 { continue }
+    let rgb = (rgba[pos].to_int() << 16) | (rgba[pos + 1].to_int() << 8) | rgba[pos + 2].to_int()
+    let index = match colors.get(rgb) {
+      Some(index) => index
+      None => {
+        if used == limit { return -1 }
+        colors[rgb] = used
+        palette[used * 3] = rgba[pos]
+        palette[used * 3 + 1] = rgba[pos + 1]
+        palette[used * 3 + 2] = rgba[pos + 2]
+        used = used + 1
+        used - 1
+      }
+    }
+    indices[i] = index.to_byte()
+  }
+  used
+}
+
+///|
+fn histogram_bin(r : Int, g : Int, b : Int) -> Int {
+  ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)
+}
+
+///|
+struct ColorHistogram {
+  counts : FixedArray[Int]
+  red : FixedArray[Int64]
+  green : FixedArray[Int64]
+  blue : FixedArray[Int64]
+}
+
+///|
+val struct ColorBox {
+  lo : Int
+  hi : Int
+  weight : Int
+  axis : Int
+  span : Int
+}
+
+///|
+fn measure_color_box(bins : Array[Int], histogram : ColorHistogram, lo : Int, hi : Int) -> ColorBox {
+  let minima = FixedArray::make(3, 31)
+  let maxima = FixedArray::make(3, 0)
+  let mut count = 0
+  for i in lo..<hi {
+    let bin = bins[i]
+    count = count + histogram.counts[bin]
+    for axis in 0..<3 {
+      let component = (bin >> (axis * 5)) & 31
+      if component < minima[axis] { minima[axis] = component }
+      if component > maxima[axis] { maxima[axis] = component }
+    }
+  }
+  let mut axis = 0
+  let mut span = 0
+  for a in 0..<3 {
+    let width = maxima[a] - minima[a]
+    if width > span { axis = a; span = width }
+  }
+  ColorBox::{ lo, hi, weight: count, axis, span }
+}
+
+///| Split between distinct channel values at the weighted median, then
+///| partition the existing bin range in place.
+fn split_color_box(bins : Array[Int], histogram : ColorHistogram, box : ColorBox) -> Int {
+  let weights = FixedArray::make(32, 0)
+  let shift = box.axis * 5
+  let mut last = 0
+  for i in box.lo..<box.hi {
+    let bin = bins[i]
+    let channel = (bin >> shift) & 31
+    weights[channel] = weights[channel] + histogram.counts[bin]
+    if channel > last { last = channel }
+  }
+  let mut cut = 0
+  let mut below = weights[0]
+  let half = box.weight / 2
+  while below < half && cut < last - 1 {
+    cut = cut + 1
+    below = below + weights[cut]
+  }
+  let mut middle = box.lo
+  for i in box.lo..<box.hi {
+    let bin = bins[i]
+    if ((bin >> shift) & 31) <= cut {
+      bins[i] = bins[middle]
+      bins[middle] = bin
+      middle = middle + 1
+    }
+  }
+  middle
+}
+
+///|
+fn quantize_median_cut(rgba : Bytes, limit : Int, reserved : Int, palette : Bytes, indices : Bytes) -> Int {
+  let histogram = ColorHistogram::{
+    counts: FixedArray::make(32768, 0), red: FixedArray::make(32768, 0L),
+    green: FixedArray::make(32768, 0L), blue: FixedArray::make(32768, 0L),
+  }
+  let bins : Array[Int] = []
+  for i in 0..<indices.length() {
+    let pos = i * 4
+    if rgba[pos + 3].to_int() < 128 { continue }
+    let r = rgba[pos].to_int()
+    let g = rgba[pos + 1].to_int()
+    let b = rgba[pos + 2].to_int()
+    let bin = histogram_bin(r, g, b)
+    if histogram.counts[bin] == 0 { bins.push(bin) }
+    histogram.counts[bin] = histogram.counts[bin] + 1
+    histogram.red[bin] = histogram.red[bin] + r.to_int64()
+    histogram.green[bin] = histogram.green[bin] + g.to_int64()
+    histogram.blue[bin] = histogram.blue[bin] + b.to_int64()
+  }
+  let boxes = [measure_color_box(bins, histogram, 0, bins.length())]
+  while boxes.length() < limit - reserved {
+    let mut best = -1
+    let mut score = 0L
+    for i in 0..<boxes.length() {
+      let box = boxes[i]
+      let candidate = box.span.to_int64() * box.weight.to_int64()
+      if candidate > score { best = i; score = candidate }
+    }
+    if best < 0 { break }
+    let box = boxes[best]
+    let middle = split_color_box(bins, histogram, box)
+    boxes[best] = measure_color_box(bins, histogram, box.lo, middle)
+    boxes.push(measure_color_box(bins, histogram, middle, box.hi))
+  }
+  let assignments = FixedArray::make(32768, 0)
+  for i in 0..<boxes.length() {
+    let box = boxes[i]
+    let index = reserved + i
+    let mut red = 0L
+    let mut green = 0L
+    let mut blue = 0L
+    for j in box.lo..<box.hi {
+      let bin = bins[j]
+      assignments[bin] = index
+      red = red + histogram.red[bin]
+      green = green + histogram.green[bin]
+      blue = blue + histogram.blue[bin]
+    }
+    let n = box.weight.to_int64()
+    palette[index * 3] = ((red + n / 2L) / n).to_int().to_byte()
+    palette[index * 3 + 1] = ((green + n / 2L) / n).to_int().to_byte()
+    palette[index * 3 + 2] = ((blue + n / 2L) / n).to_int().to_byte()
+  }
+  for i in 0..<indices.length() {
+    let pos = i * 4
+    if rgba[pos + 3].to_int() >= 128 {
+      let bin = histogram_bin(rgba[pos].to_int(), rgba[pos + 1].to_int(), rgba[pos + 2].to_int())
+      indices[i] = assignments[bin].to_byte()
+    }
+  }
+  boxes.length() + reserved
+}

@@ -8,42 +8,66 @@ struct GifBitWriter {
   sink : (Bytes) -> Result[Unit, String]
 }
 
-///|
-fn GifBitWriter::put(self : GifBitWriter, byte : Int) -> Result[Unit, GifEncodeError] {
-  let pos = self.pos
-  self.output[pos] = (byte & 255).to_byte()
-  if (pos & 255) == 255 {
-    self.output[pos - 255] = (255).to_byte()
-    if pos == 4095 {
-      write_gif_chunk(self.sink, self.output)?
-      self.output = Bytes::new(4096)
-      self.pos = 1
-    } else {
-      self.pos = pos + 2
-    }
-  } else {
-    self.pos = pos + 1
-  }
-  Ok(())
+///| The length bytes are 255 for full sub-blocks. finish overwrites the tail.
+fn new_chunk() -> Bytes {
+  let output = Bytes::new(4096)
+  for block in 0..<16 { output[block << 8] = (255).to_byte() }
+  output
 }
 
 ///|
-fn GifBitWriter::code(self : GifBitWriter, code : Int, width : Int) -> Result[Unit, GifEncodeError] {
+fn GifBitWriter::put(self : GifBitWriter, byte : Int) -> Unit {
+  let pos = self.pos
+  self.output[pos] = (byte & 255).to_byte()
+  let next = pos + 1
+  // A carry into bit 8 means the next position is a sub-block length.
+  self.pos = next + (((pos ^ next) >> 8) & 1)
+}
+
+///| The accumulator has at most 19 bits. A full chunk can defer one byte.
+fn GifBitWriter::code(self : GifBitWriter, code : Int, width : Int) -> Unit {
   let mut bits = self.bits | (code << self.bit_count)
   let mut count = self.bit_count + width
-  while count >= 8 {
-    self.put(bits)?
+  if count >= 8 {
+    self.put(bits)
+    bits = bits >> 8
+    count = count - 8
+  }
+  if count >= 8 && self.pos < 4096 {
+    self.put(bits)
     bits = bits >> 8
     count = count - 8
   }
   self.bits = bits
   self.bit_count = count
+}
+
+///|
+fn GifBitWriter::flush(self : GifBitWriter) -> Result[Unit, GifEncodeError] {
+  write_gif_chunk(self.sink, self.output)?
+  self.output = new_chunk()
+  self.pos = 1
+  if self.bit_count >= 8 {
+    self.put(self.bits)
+    self.bits = self.bits >> 8
+    self.bit_count = self.bit_count - 8
+  }
   Ok(())
 }
 
 ///|
+fn GifBitWriter::emit(self : GifBitWriter, code : Int, width : Int) -> Result[Unit, GifEncodeError] {
+  self.code(code, width)
+  if self.pos < 4096 { Ok(()) } else { self.flush() }
+}
+
+///|
 fn GifBitWriter::finish(self : GifBitWriter) -> Result[Unit, GifEncodeError] {
-  if self.bit_count != 0 { self.put(self.bits)? }
+  if self.bit_count != 0 {
+    self.put(self.bits)
+    self.bit_count = 0
+    if self.pos >= 4096 { self.flush()? }
+  }
   let pos = self.pos
   let block = ((pos - 1) >> 8) << 8
   let len = pos - block - 1
@@ -59,12 +83,12 @@ fn write_gif_lzw(
   min_width : Int,
   sink : (Bytes) -> Result[Unit, String],
 ) -> Result[Unit, GifEncodeError] {
-  let writer = GifBitWriter::{ output: Bytes::new(4096), pos: 1, bits: 0, bit_count: 0, sink }
+  let writer = GifBitWriter::{ output: new_chunk(), pos: 1, bits: 0, bit_count: 0, sink }
   let dict = FixedArray::make(8192, 0)
   let clear = 1 << min_width
   let mut width = min_width + 1
   let mut next = clear + 2
-  writer.code(clear, width)?
+  writer.emit(clear, width)?
   let mut prefix = indices[0].to_int()
   for i in 1..<indices.length() {
     let literal = indices[i].to_int()
@@ -79,13 +103,15 @@ fn write_gif_lzw(
       prefix = entry & 4095
       continue
     }
-    writer.code(prefix, width)?
+    writer.code(prefix, width)
+    if writer.pos >= 4096 { writer.flush()? }
     prefix = literal
     // The decoder is one entry behind. Emit using the old width before
     // growing it. Reset at the last 12-bit slot to start a fresh dictionary.
     if next == (1 << width) { width = width + 1 }
     if next == 4095 {
-      writer.code(clear, width)?
+      writer.code(clear, width)
+      if writer.pos >= 4096 { writer.flush()? }
       for j in 0..<8192 { dict[j] = 0 }
       width = min_width + 1
       next = clear + 2
@@ -94,12 +120,12 @@ fn write_gif_lzw(
       next = next + 1
     }
   }
-  writer.code(prefix, width)?
+  writer.emit(prefix, width)?
   if next == (1 << width) { width = width + 1 }
   if next == 4095 {
-    writer.code(clear, width)?
+    writer.emit(clear, width)?
     width = min_width + 1
   }
-  writer.code(clear + 1, width)?
+  writer.emit(clear + 1, width)?
   writer.finish()
 }

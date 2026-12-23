@@ -1,0 +1,105 @@
+///| Buffer sixteen GIF data sub-blocks per callback. Each chunk owns its bytes
+///| so a sink can retain it without copying.
+struct GifBitWriter {
+  mut output : Bytes
+  mut pos : Int
+  mut bits : Int
+  mut bit_count : Int
+  sink : (Bytes) -> Result[Unit, String]
+}
+
+///|
+fn GifBitWriter::put(self : GifBitWriter, byte : Int) -> Result[Unit, GifEncodeError] {
+  let pos = self.pos
+  self.output[pos] = (byte & 255).to_byte()
+  if (pos & 255) == 255 {
+    self.output[pos - 255] = (255).to_byte()
+    if pos == 4095 {
+      write_gif_chunk(self.sink, self.output)?
+      self.output = Bytes::new(4096)
+      self.pos = 1
+    } else {
+      self.pos = pos + 2
+    }
+  } else {
+    self.pos = pos + 1
+  }
+  Ok(())
+}
+
+///|
+fn GifBitWriter::code(self : GifBitWriter, code : Int, width : Int) -> Result[Unit, GifEncodeError] {
+  let mut bits = self.bits | (code << self.bit_count)
+  let mut count = self.bit_count + width
+  while count >= 8 {
+    self.put(bits)?
+    bits = bits >> 8
+    count = count - 8
+  }
+  self.bits = bits
+  self.bit_count = count
+  Ok(())
+}
+
+///|
+fn GifBitWriter::finish(self : GifBitWriter) -> Result[Unit, GifEncodeError] {
+  if self.bit_count != 0 { self.put(self.bits)? }
+  let pos = self.pos
+  let block = ((pos - 1) >> 8) << 8
+  let len = pos - block - 1
+  self.output[block] = len.to_byte()
+  let end = if len == 0 { pos } else { pos + 1 }
+  write_gif_chunk(self.sink, self.output.slice(0, end))
+}
+
+///| GIF LZW finds a dictionary code by the pair (prefix code, next index).
+///| Each table slot packs the 20-bit pair and its 12-bit dictionary code.
+fn write_gif_lzw(
+  indices : ImmBytes,
+  min_width : Int,
+  sink : (Bytes) -> Result[Unit, String],
+) -> Result[Unit, GifEncodeError] {
+  let writer = GifBitWriter::{ output: Bytes::new(4096), pos: 1, bits: 0, bit_count: 0, sink }
+  let dict = FixedArray::make(8192, 0)
+  let clear = 1 << min_width
+  let mut width = min_width + 1
+  let mut next = clear + 2
+  writer.code(clear, width)?
+  let mut prefix = indices[0].to_int()
+  for i in 1..<indices.length() {
+    let literal = indices[i].to_int()
+    let pair = (prefix << 8) | literal
+    let mut slot = (pair ^ (pair >> 12)) & 8191
+    let mut entry = dict[slot]
+    while entry != 0 && ((entry >> 12) & 0xfffff) != pair {
+      slot = (slot + 1) & 8191
+      entry = dict[slot]
+    }
+    if entry != 0 {
+      prefix = entry & 4095
+      continue
+    }
+    writer.code(prefix, width)?
+    prefix = literal
+    // The decoder is one entry behind. Emit using the old width before
+    // growing it. Reset at the last 12-bit slot to start a fresh dictionary.
+    if next == (1 << width) { width = width + 1 }
+    if next == 4095 {
+      writer.code(clear, width)?
+      for j in 0..<8192 { dict[j] = 0 }
+      width = min_width + 1
+      next = clear + 2
+    } else {
+      dict[slot] = (pair << 12) | next
+      next = next + 1
+    }
+  }
+  writer.code(prefix, width)?
+  if next == (1 << width) { width = width + 1 }
+  if next == 4095 {
+    writer.code(clear, width)?
+    width = min_width + 1
+  }
+  writer.code(clear + 1, width)?
+  writer.finish()
+}

@@ -39,7 +39,7 @@ fn gif_close(path : String) -> Unit {
     _ => ()
   }}
 
-// Frame `k` as a BMP no wider than `max_w` (0: as it is), or empty where it cannot be decoded.
+// Frame `k` as a BMP no wider than `max_w` (0, or where scaling fails: as it is), or empty where it cannot be decoded.
 fn gif_frame(path : String, k : Int, max_w : Int) -> Bytes {
   guard gif_open(path) is Some(g) else { return Bytes::new(0) }
   if g.decoder.decode_frame_into(k, g.rgba).is_err() {

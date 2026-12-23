@@ -1,0 +1,250 @@
+///| Logical screen options for a GIF89a stream. The color table is packed RGB
+///| triples, or empty when every frame carries a local table.
+pub val struct EncodeOptions {
+  pub width : Int
+  pub height : Int
+  pub global_color_table : ImmBytes
+  pub background_color_index : Int
+  pub loop_count : LoopCount
+}
+
+///| A rectangle of row-major palette indices to write. An empty local color
+///| table selects the global table. The transparent index applies to the active table.
+pub val struct IndexedFrame {
+  pub left : Int
+  pub top : Int
+  pub width : Int
+  pub height : Int
+  pub delay_cs : Int
+  pub disposal : DisposalMethod
+  pub transparent_index : Option[Int]
+  pub local_color_table : ImmBytes
+  pub indices : ImmBytes
+}
+
+///| Validation errors and failures returned by a streaming sink.
+pub enum GifEncodeError {
+  InvalidInput(String)
+  SinkError(String)
+}
+
+///| Describe invalid GIF inputs and errors reported by a streaming sink.
+#into
+pub fn GifEncodeError::to_string(self : GifEncodeError) -> String {
+  match self {
+    GifEncodeError::InvalidInput(message) => "invalid GIF input: " + message
+    GifEncodeError::SinkError(message) => "GIF sink failed: " + message
+  }
+}
+
+///| Immutable logical-screen configuration for writing GIF89a chunks.
+pub val struct GifEncoder {
+  priv options : EncodeOptions
+}
+
+///|
+fn table_size_code(colors : Int) -> Int {
+  let mut size_code = 0
+  while (2 << size_code) < colors { size_code = size_code + 1 }
+  size_code
+}
+
+///|
+fn valid_table(table : ImmBytes) -> Bool {
+  table.length() <= 768 && table.length() % 3 == 0
+}
+
+///|
+fn valid_u16(n : Int) -> Bool {
+  n >= 0 && n <= 65535
+}
+
+///| Validate a logical screen before writing any bytes.
+pub fn GifEncoder::new(options : EncodeOptions) -> Result[GifEncoder, GifEncodeError] {
+  if !valid_u16(options.width) || !valid_u16(options.height) || options.width == 0 || options.height == 0 {
+    return Err(GifEncodeError::InvalidInput("logical screen dimensions must be in 1..65535"))
+  }
+  if !valid_table(options.global_color_table) {
+    return Err(GifEncodeError::InvalidInput("global color table must contain at most 256 RGB triples"))
+  }
+  let colors = options.global_color_table.length() / 3
+  let backgrounds = if colors == 0 { 1 } else { colors }
+  if options.background_color_index < 0 || options.background_color_index >= backgrounds {
+    return Err(GifEncodeError::InvalidInput("background index is outside the global color table"))
+  }
+  match options.loop_count {
+    LoopCount::Finite(n) =>
+    if n <= 0 || !valid_u16(n) {
+      return Err(GifEncodeError::InvalidInput("finite loop count must be in 1..65535"))
+    }
+    _ => ()
+  }
+  Ok(GifEncoder::{ options })
+}
+
+///|
+fn encode_u16(dst : Bytes, pos : Int, value : Int) -> Unit {
+  dst[pos] = (value & 255).to_byte()
+  dst[pos + 1] = (value >> 8).to_byte()
+}
+
+///|
+fn copy_color_table(table : ImmBytes, out : Bytes, offset : Int) -> Unit {
+  for i in 0..<table.length() { out[offset + i] = table[i] }
+}
+
+///| Return the GIF89a header and optional global table and loop extension.
+pub fn GifEncoder::header(self : GifEncoder) -> Bytes {
+  let table = self.options.global_color_table
+  let code = table_size_code(table.length() / 3)
+  let table_bytes = if table.length() == 0 { 0 } else { (2 << code) * 3 }
+  let loop = match self.options.loop_count {
+    LoopCount::None => -1
+    LoopCount::Infinite => 0
+    LoopCount::Finite(count) => count
+  }
+  let loop_bytes = if loop < 0 { 0 } else { 19 }
+  let out = Bytes::new(13 + table_bytes + loop_bytes)
+  "GIF89a".to_bytes().blit_to(out, 0, 0, 6)
+  encode_u16(out, 6, self.options.width)
+  encode_u16(out, 8, self.options.height)
+  if table_bytes > 0 {
+    out[10] = (0x80 | code).to_byte()
+    out[11] = self.options.background_color_index.to_byte()
+    copy_color_table(table, out, 13)
+  }
+  if loop >= 0 {
+    let pos = 13 + table_bytes
+    out[pos] = (0x21).to_byte()
+    out[pos + 1] = (0xff).to_byte()
+    out[pos + 2] = (11).to_byte()
+    "NETSCAPE2.0".to_bytes().blit_to(out, 0, pos + 3, 11)
+    out[pos + 14] = (3).to_byte()
+    out[pos + 15] = (1).to_byte()
+    encode_u16(out, pos + 16, loop)
+  }
+  out
+}
+
+///|
+fn write_gif_chunk(sink : (Bytes) -> Result[Unit, String], bytes : Bytes) -> Result[Unit, GifEncodeError] {
+  match sink(bytes) {
+    Ok(()) => Ok(())
+    Err(message) => Err(GifEncodeError::SinkError(message))
+  }
+}
+
+///| Validate and stream one image, including its graphic control extension.
+///| Write the header first, call this for each frame, then write the trailer.
+///| Invalid frames never reach the sink. A sink error can leave a partial frame
+///| in the output, so discard or rewind it before retrying.
+pub fn GifEncoder::write_frame(
+  self : GifEncoder,
+  frame : IndexedFrame,
+  sink : (Bytes) -> Result[Unit, String],
+) -> Result[Unit, GifEncodeError] {
+  if frame.left < 0 || frame.top < 0 || frame.width <= 0 || frame.height <= 0 ||
+  frame.width > self.options.width - frame.left || frame.height > self.options.height - frame.top {
+    return Err(GifEncodeError::InvalidInput("frame rectangle is outside the logical screen"))
+  }
+  if frame.indices.length().to_int64() != frame.width.to_int64() * frame.height.to_int64() {
+    return Err(GifEncodeError::InvalidInput("index count does not match frame dimensions"))
+  }
+  if !valid_u16(frame.delay_cs) {
+    return Err(GifEncodeError::InvalidInput("frame delay must be in 0..65535 centiseconds"))
+  }
+  let local = frame.local_color_table
+  if !valid_table(local) {
+    return Err(GifEncodeError::InvalidInput("local color table must contain at most 256 RGB triples"))
+  }
+  let has_local = local.length() != 0
+  let colors = (if has_local { local.length() } else { self.options.global_color_table.length() }) / 3
+  if colors == 0 {
+    return Err(GifEncodeError::InvalidInput("frame requires a local or global color table"))
+  }
+  let transparent = match frame.transparent_index {
+    Some(index) => {
+      if index < 0 || index >= colors {
+        return Err(GifEncodeError::InvalidInput("transparent index is outside the active color table"))
+      }
+      index
+    }
+    None => -1
+  }
+  let indices = frame.indices
+  if colors < 256 {
+    for i in 0..<indices.length() {
+      if indices[i].to_int() >= colors {
+        return Err(GifEncodeError::InvalidInput("pixel index is outside the active color table"))
+      }
+    }
+  }
+  let code = table_size_code(colors)
+  let local_bytes = if has_local { (2 << code) * 3 } else { 0 }
+  let disposal = frame.disposal.to_int()
+  let gce_bytes = if transparent >= 0 || disposal != 0 || frame.delay_cs != 0 { 8 } else { 0 }
+  let header = Bytes::new(gce_bytes + 11 + local_bytes)
+  if gce_bytes != 0 {
+    header[0] = (0x21).to_byte()
+    header[1] = (0xf9).to_byte()
+    header[2] = (4).to_byte()
+    let transparency_flag = if transparent >= 0 { 1 } else { 0 }
+    header[3] = ((disposal << 2) | transparency_flag).to_byte()
+    encode_u16(header, 4, frame.delay_cs)
+    if transparent >= 0 { header[6] = transparent.to_byte() }
+  }
+  header[gce_bytes] = (0x2c).to_byte()
+  encode_u16(header, gce_bytes + 1, frame.left)
+  encode_u16(header, gce_bytes + 3, frame.top)
+  encode_u16(header, gce_bytes + 5, frame.width)
+  encode_u16(header, gce_bytes + 7, frame.height)
+  if has_local {
+    header[gce_bytes + 9] = (0x80 | code).to_byte()
+    copy_color_table(local, header, gce_bytes + 10)
+  }
+  let min_width = if code == 0 { 2 } else { code + 1 }
+  header[gce_bytes + 10 + local_bytes] = min_width.to_byte()
+  write_gif_chunk(sink, header)?
+  write_gif_lzw(indices, min_width, sink)
+}
+
+///| Return the one-byte GIF trailer.
+pub fn gif_trailer() -> Bytes {
+  let out = Bytes::new(1)
+  out[0] = (0x3b).to_byte()
+  out
+}
+
+///| Encode one or more frames into a single GIF89a byte buffer.
+///| For bounded memory over long animations, call `GifEncoder::write_frame` instead.
+pub fn encode(options : EncodeOptions, frames : Array[IndexedFrame]) -> Result[Bytes, GifEncodeError] {
+  if frames.length() == 0 {
+    return Err(GifEncodeError::InvalidInput("GIF requires at least one frame"))
+  }
+  let encoder = GifEncoder::new(options)?
+  let header = encoder.header()
+  let chunks : Array[Bytes] = [header]
+  let total = FixedArray::make(1, header.length().to_int64() + 1L)
+  for frame in frames {
+    let result = encoder.write_frame(frame, fn(chunk) {
+      let n = total[0] + chunk.length().to_int64()
+      if n > 2147483647L { return Err("encoded GIF exceeds the byte buffer limit") }
+      total[0] = n
+      chunks.push(chunk)
+      Ok(())
+    })
+    match result {
+      Ok(()) => ()
+      Err(GifEncodeError::SinkError(message)) => return Err(GifEncodeError::InvalidInput(message))
+      Err(error) => return Err(error)
+    }
+  }
+  let out = Bytes::new(total[0].to_int())
+  let mut offset = 0
+  for chunk in chunks {
+    chunk.blit_to(out, 0, offset, chunk.length())
+    offset = offset + chunk.length()
+  }
+  out[offset] = (0x3b).to_byte()
+  Ok(out)
+}

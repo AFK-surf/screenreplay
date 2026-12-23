@@ -8,7 +8,7 @@ def peak(q):
     m=PMC(); m.cb=ctypes.sizeof(m); f=ctypes.windll.psapi.GetProcessMemoryInfo; f.argtypes=[ctypes.c_void_p,ctypes.c_void_p,ctypes.c_uint32]
     return (m.s0,m.s7) if f(int(q._handle),ctypes.byref(m),m.cb) else (0,0)
 P=os.environ["PLANS"].split() if os.environ.get("PLANS") else ["play","cold_end","step_back","drag_back","drag_fwd","random","hover_play","thumbs"]
-I={"old":["bin/old"+X,"-"],"new":["bin/new"+X,"-"]}
+I={i:["bin/"+i+X,"-"] for i in os.environ.get("ARMS","old new").split()}
 def run(i,g,p,all=False):
     with tempfile.TemporaryFile() as e:
         q=subprocess.Popen(I[i]+[g,p]+(["all"] if all else []),stdout=subprocess.PIPE,stderr=e)
@@ -27,7 +27,7 @@ res={}
 for g in gifs:
     n=os.path.basename(g); res[n]={"sha256":hashlib.sha256(open(g,"rb").read()).hexdigest()}
     t=[subprocess.run(I[i]+[g,"info"],stdout=subprocess.PIPE).stdout.split() for i in I]
-    print(n,"frames",len(t[0])-2,"size and delays","SAME" if t[0]==t[1] and t[0] else "DIFF",flush=True); res[n]["frames"]=len(t[0])-2; res[n]["info_same"]=t[0]==t[1]
+    print(n,"frames",len(t[0])-2,"size and delays","SAME" if all(q==t[0] for q in t) and t[0] else "DIFF",flush=True); res[n]["frames"]=len(t[0])-2; res[n]["info_same"]=all(q==t[0] for q in t)
     if "thumbs" in P:
         for i in I: open(f"{out}.{n}.{i}.thumbs","wb").write(subprocess.run(I[i]+[g,"thumbs","all"],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL).stdout)
     for p in P:

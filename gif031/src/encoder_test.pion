@@ -1,0 +1,142 @@
+///|
+fn encoder_bytes(values : Array[Int]) -> Bytes {
+  let out = Bytes::new(values.length())
+  for i in 0..<values.length() { out[i] = values[i].to_byte() }
+  out
+}
+
+///|
+fn encoder_expect(ok : Bool, message : String) -> Unit {
+  if !ok { panic(message) }
+}
+
+///|
+fn encoder_ok[T](result : Result[T, GifEncodeError]) -> T {
+  match result {
+    Ok(value) => value
+    Err(GifEncodeError::InvalidInput(message)) => panic(message)
+    Err(GifEncodeError::SinkError(message)) => panic(message)
+  }
+}
+
+///|
+fn encoder_options(w : Int, h : Int, colors : Bytes, loops : LoopCount) -> EncodeOptions {
+  EncodeOptions::{ width: w, height: h, global_color_table: colors.to_imm(), background_color_index: 0, loop_count: loops }
+}
+
+///|
+fn encoder_frame(w : Int, h : Int, indices : Bytes) -> IndexedFrame {
+  IndexedFrame::{
+    left: 0, top: 0, width: w, height: h, delay_cs: 0, disposal: DisposalMethod::Unspecified,
+    transparent_index: None, local_color_table: Bytes::new(0).to_imm(), indices: indices.to_imm(),
+  }
+}
+
+///|
+fn encoder_palette() -> Bytes {
+  let table = Bytes::new(768)
+  for i in 0..<256 {
+    table[3 * i] = i.to_byte()
+    table[3 * i + 1] = (255 - i).to_byte()
+    table[3 * i + 2] = (i ^ 99).to_byte()
+  }
+  table
+}
+
+test "encoder: one pixel GIF89a vector, clear and EOI" {
+  let opts = encoder_options(1, 1, encoder_bytes([255, 0, 0, 0, 0, 255]), LoopCount::None)
+  let out = encoder_ok(encode(opts, [encoder_frame(1, 1, encoder_bytes([0]))]))
+  let expected = encoder_bytes([71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 128, 0, 0, 255, 0, 0, 0, 0, 255, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 68, 1, 0, 59])
+  encoder_expect(out == expected, "1x1 wire vector")
+  match decode(out) {
+    Ok(image) => encoder_expect(image.frames[0].rgba == encoder_bytes([255, 0, 0, 255]), "red pixel")
+    Err(e) => panic(e.to_string())
+  }
+}
+
+test "encoder: animation, local palette, transparency, disposal and chunk parity" {
+  let opts = encoder_options(2, 1, encoder_bytes([255, 0, 0, 0, 0, 255]), LoopCount::Finite(6))
+  let base = IndexedFrame::{ ..encoder_frame(2, 1, encoder_bytes([0, 1])), disposal: DisposalMethod::RestoreToBackground, delay_cs: 10 }
+  let overlay = IndexedFrame::{
+    ..encoder_frame(2, 1, encoder_bytes([2, 1])), disposal: DisposalMethod::RestoreToPrevious,
+    delay_cs: 20, transparent_index: Some(1), local_color_table: encoder_bytes([0, 0, 0, 17, 17, 17, 0, 255, 0]).to_imm(),
+  }
+  let last = IndexedFrame::{ ..encoder_frame(1, 1, encoder_bytes([0])), left: 1 }
+  let frames = [base, overlay, last]
+  let out = encoder_ok(encode(opts, frames))
+  let writer = encoder_ok(GifEncoder::new(opts))
+  let parts : Array[Bytes] = [writer.header()]
+  for frame in frames {
+    encoder_ok(writer.write_frame(frame, fn(chunk) { parts.push(chunk); Ok(()) }))
+  }
+  let mut joined = Bytes::new(0)
+  for chunk in parts { joined = joined.concat(chunk) }
+  encoder_expect(joined.concat(gif_trailer()) == out, "stream equals aggregate")
+  match decode(out) {
+    Ok(image) => {
+      match image.loop_count { LoopCount::Finite(6) => (); _ => panic("loop count") }
+      encoder_expect(image.frames.length() == 3, "frame count")
+      encoder_expect(image.frames[0].rgba == encoder_bytes([255, 0, 0, 255, 0, 0, 255, 255]), "global palette")
+      encoder_expect(image.frames[1].rgba == encoder_bytes([0, 255, 0, 255, 0, 0, 0, 0]), "background restore and transparency")
+      encoder_expect(image.frames[1].delay_cs == 20, "delay")
+      encoder_expect(image.frames[2].rgba == encoder_bytes([0, 0, 0, 0, 255, 0, 0, 255]), "previous restore and offset")
+    }
+    Err(e) => panic(e.to_string())
+  }
+}
+
+test "encoder: high-entropy pixels grow to 12 bits and reset the LZW table" {
+  let options = encoder_options(256, 128, encoder_palette(), LoopCount::None)
+  let indices = Bytes::new(256 * 128)
+  let mut seed = 1U
+  for i in 0..<indices.length() {
+    seed = seed * 1664525U + 1013904223U
+    indices[i] = (seed >> 24).to_int().to_byte()
+  }
+  let out = encoder_ok(encode(options, [encoder_frame(256, 128, indices)]))
+  match decode_indexed(out) {
+    Ok(image) => encoder_expect(image.frames[0].indices == indices, "all random indices survive width transitions")
+    Err(e) => panic(e.to_string())
+  }
+}
+
+test "encoder: quantize more than 256 colors and preserve binary transparency" {
+  let rgba = Bytes::new(1024 * 4)
+  for i in 0..<1024 {
+    rgba[4 * i] = (i & 255).to_byte()
+    rgba[4 * i + 1] = ((i >> 8) * 80).to_byte()
+    rgba[4 * i + 2] = ((i * 37) & 255).to_byte()
+    rgba[4 * i + 3] = (if i % 17 == 0 { 127 } else { 128 }).to_byte()
+  }
+  let q = encoder_ok(quantize_rgba(rgba, 256))
+  encoder_expect(q.color_table.length() == 768 && q.indices.length() == 1024, "palette budget")
+  encoder_expect(q.transparent_index == Some(0), "reserved transparent color")
+  let frame = IndexedFrame::{
+    ..encoder_frame(32, 32, Bytes::new(0)), transparent_index: q.transparent_index, local_color_table: q.color_table, indices: q.indices,
+  }
+  let encoded = encoder_ok(encode(encoder_options(32, 32, Bytes::new(0), LoopCount::None), [frame]))
+  match decode_first_frame(encoded) {
+    Ok(decoded) => {
+      for i in 0..<1024 {
+        let expected = if i % 17 == 0 { 0 } else { 255 }
+        encoder_expect(decoded.rgba[i * 4 + 3].to_int() == expected, "quantized alpha")
+      }
+    }
+    Err(e) => panic(e.to_string())
+  }
+}
+
+test "encoder: invalid input emits nothing, sink errors propagate" {
+  let opts = encoder_options(1, 1, encoder_bytes([255, 0, 0]), LoopCount::None)
+  let writer = encoder_ok(GifEncoder::new(opts))
+  let bad = encoder_frame(1, 1, encoder_bytes([1]))
+  let chunks : Array[Bytes] = []
+  let rejected = writer.write_frame(bad, fn(chunk) { chunks.push(chunk); Ok(()) })
+  encoder_expect(rejected.is_err() && chunks.length() == 0, "padded colors are not valid input indices")
+  let good = encoder_frame(1, 1, encoder_bytes([0]))
+  match writer.write_frame(good, fn(_) { Err("sink closed") }) {
+    Err(GifEncodeError::SinkError("sink closed")) => ()
+    _ => panic("sink error")
+  }
+  encoder_expect(encode(opts, []).is_err(), "empty animation")
+}
