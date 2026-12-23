@@ -21,6 +21,8 @@ fn toggle_app(app : String) -> Unit {
   }}
 
 fn set_filter(apps : Array[String]) -> Unit {
+  app_filter.set_broadcast(true)
+  view_from.set_broadcast(true)
   app_filter.set(apps)
   let mut p = pos_now()
   if !apps.is_empty() {
@@ -298,53 +300,66 @@ fn apps_rows() -> (Array[(String, Double, String)], Int, Double) {
 
 fn app_row(parent : view::View, name : String, process : String, ms_get : () -> Double) -> Unit {
   pressable(parent, fn() { name }, fn() { toggle_app(name) }, fn(b) {
+    let row_active = fn() { b.pointed_in() || b.focus_within() }
     b
     .height(view::Live::Is(Some(34.0)))
     .radius(view::Live::Is(6.0))
-    .ground(view::Live::By(fn() { if b.pointed() || b.focus_shown() { c_s2() } else { 0L } }))
+    .ground(view::Live::By(fn() { if row_active() { c_s2() } else { 0L } }))
     |> ignore
     b.box(fn(top) {
       top
       .row(view::Live::Is(true))
       .height(view::Live::Is(Some(34.0)))
-      .padding(view::Live::Is((10.0, 0.0, 10.0, 0.0)))
-      .gap(view::Live::Is(10.0))
+      .padding(view::Live::Is((8.0, 0.0, 8.0, 0.0)))
+      .gap(view::Live::Is(8.0))
       .lines_up(view::Live::Is(Some(view::Along::Middle)))
       |> ignore
       tick_box(top, fn() { app_filter.get().contains(name) }, b)
       app_icon(top, process, size=16.0)
       top.box(fn(n) {
         n.grow(view::Live::Is(1.0)).basis(view::Live::Is(Some(0.0))).cuts(view::Live::Is(true)).min_width(view::Live::Is(Some(0.0))) |> ignore
-        words(n, fn() { name }, 13.0, ui_text) |> ignore
+        words(n, fn() { name }, 13.0, ui_text).words_trim(view::Live::Is(true)) |> ignore
       })
       |> ignore
-      top.pick(fn() { b.pointed() }, fn(r, over) {
-        r.row(view::Live::Is(true)).gap(view::Live::Is(6.0)).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
-        if over {
-          pressable(r, fn() { t("只看它") }, fn() { set_filter([name]) }, fn(c) {
-            let (h2, _) = answer(c)
-            c
-            .height(view::Live::Is(Some(22.0)))
-            .padding(view::Live::Is((7.0, 0.0, 7.0, 0.0)))
-            .radius(view::Live::Is(5.0))
-            .lines_up(view::Live::Is(Some(view::Along::Middle)))
-            .ground(view::Live::By(fn() { mix(c_s3(), c_s4(), h2.shown(c)) }))
+      top.box(fn(tail) {
+        tail
+        .row(view::Live::Is(true))
+        .min_width(view::Live::Is(Some(84.0)))
+        .lies_along(view::Live::Is(view::Lies::End))
+        .lines_up(view::Live::Is(Some(view::Along::Middle)))
+        .shrink(view::Live::Is(0.0))
+        |> ignore
+        tail.pick(row_active, fn(r, over) {
+          r.row(view::Live::Is(true)).gap(view::Live::Is(6.0)).lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::End)) |> ignore
+          if over {
+            pressable(r, fn() { t("只看它") }, fn() { set_filter([name]) }, fn(c) {
+              let (h2, _) = answer(c)
+              c
+              .row(view::Live::Is(true))
+              .height(view::Live::Is(Some(22.0)))
+              .padding(view::Live::Is((8.0, 0.0, 8.0, 0.0)))
+              .radius(view::Live::Is(6.0))
+              .lines_up(view::Live::Is(Some(view::Along::Middle)))
+              .lies_along(view::Live::Is(view::Lies::Middle))
+              .ground(view::Live::By(fn() { mix(c_s3(), c_s4(), h2.shown(c)) }))
+              |> ignore
+              words(c, fn() { t("只看它") }, 12.0, ui_text, weight=500).words_trim(view::Live::Is(true)) |> ignore
+            })
             |> ignore
-            words(c, fn() { t("只看它") }, 12.0, ui_text, weight=500) |> ignore
-          })
-          |> ignore
-        } else {
-          words(r, fn() { front_words(ms_get()) }, 12.0, ui_muted) |> ignore
-          r.box(fn(pc) {
-            pc.row(view::Live::Is(true)).width(view::Live::Is(Some(34.0))).lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::End)) |> ignore
-            words(pc, fn() {
-              let total = app_stats.get().1
-              share_words(if total > 0.0 { ms_get() / total } else { 0.0 })
-            }, 12.0, ui_subtle) |> ignore
-          })
-          |> ignore
-        }
-      }, at_once=true)
+          } else {
+            words(r, fn() { front_words(ms_get()) }, 12.0, ui_muted).words_trim(view::Live::Is(true)) |> ignore
+            r.box(fn(pc) {
+              pc.row(view::Live::Is(true)).width(view::Live::Is(Some(36.0))).lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::End)) |> ignore
+              words(pc, fn() {
+                let total = app_stats.get().1
+                share_words(if total > 0.0 { ms_get() / total } else { 0.0 })
+              }, 12.0, ui_subtle).words_trim(view::Live::Is(true)) |> ignore
+            })
+            |> ignore
+          }
+        }, at_once=true)
+        |> ignore
+      })
       |> ignore
     })
     |> ignore
@@ -407,8 +422,8 @@ fn apps_layer(root : view::View) -> Unit {
             |> ignore
             list.show(fn() { apps_rows().0.is_empty() && apps_rows().1 == 0 }, fn(x) {
               x.box(fn(e) {
-                e.height(view::Live::Is(Some(34.0))).padding(view::Live::Is((10.0, 0.0, 10.0, 0.0))).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
-                words(e, fn() { t("暂无应用记录") }, 12.0, ui_subtle) |> ignore
+                e.height(view::Live::Is(Some(34.0))).padding(view::Live::Is((8.0, 0.0, 8.0, 0.0))).lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::Middle)) |> ignore
+                words(e, fn() { t("暂无应用记录") }, 12.0, ui_subtle).words_trim(view::Live::Is(true)) |> ignore
               })
               |> ignore
             }, at_once=true)
@@ -418,15 +433,15 @@ fn apps_layer(root : view::View) -> Unit {
                 b
                 .row(view::Live::Is(true))
                 .height(view::Live::Is(Some(34.0)))
-                .padding(view::Live::Is((10.0, 0.0, 10.0, 0.0)))
-                .gap(view::Live::Is(10.0))
+                .padding(view::Live::Is((8.0, 0.0, 8.0, 0.0)))
+                .gap(view::Live::Is(8.0))
                 .radius(view::Live::Is(6.0))
                 .lines_up(view::Live::Is(Some(view::Along::Middle)))
                 .edge(view::Live::By(fn() { if b.focus_shown() { (1.5, focus_ring()) } else { (0.0, 0L) } }))
                 .ground(view::Live::By(fn() { if b.pointed() || b.focus_shown() { c_s2() } else { 0L } }))
                 |> ignore
                 b.box(fn(n) {
-                  n.grow(view::Live::Is(1.0)).padding(view::Live::Is((52.0, 0.0, 0.0, 0.0))) |> ignore
+                  n.grow(view::Live::Is(1.0)).padding(view::Live::Is((48.0, 0.0, 0.0, 0.0))) |> ignore
                   words(n, fn() {
                     let count = apps_rows().1
                     if count == 1 {
@@ -434,12 +449,12 @@ fn apps_layer(root : view::View) -> Unit {
                     } else {
                       tf("其他 {0} 个", [count.to_string()])
                     }
-                  }, 13.0, ui_muted) |> ignore
+                  }, 13.0, ui_muted).words_trim(view::Live::Is(true)) |> ignore
                 })
                 |> ignore
-                words(b, fn() { front_words(apps_rows().2) }, 12.0, ui_subtle) |> ignore
-                // Aligns duration column with app_row's 34 pt share column.
-                b.box(fn(sp) { sp.width(view::Live::Is(Some(30.0))) |> ignore }) |> ignore
+                words(b, fn() { front_words(apps_rows().2) }, 12.0, ui_subtle).words_trim(view::Live::Is(true)) |> ignore
+                // Aligns duration column with app_row's 6 pt gap + 36 pt share column.
+                b.box(fn(sp) { sp.width(view::Live::Is(Some(34.0))) |> ignore }) |> ignore
               })
               |> ignore
             }, at_once=true)

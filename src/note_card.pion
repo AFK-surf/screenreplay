@@ -121,13 +121,17 @@ fn note_body(parent : view::View, title : () -> String, path : String, play : ()
     let even = fn(b : view::View) { b.grow(view::Live::Is(1.0)).lies_along(view::Live::Is(view::Lies::Middle)) |> ignore }
     even(text_button(acts, fn() { t("播放") }, play, icon="play", small=true))
     let copied = fn() { note_copied.get() == path }
+    let copy_failed = signals::signal(false)
     even(desktop_ui::Button(
       acts,
-      label=fn() { if copied() { t("已复制") } else { t("复制") } },
+      label=fn() { if copied() { t("已复制") } else if copy_failed.get() { t("复制失败") } else { t("复制") } },
       on_press=fn() {
+        copy_failed.set(false)
         rp_copy_file_then(path, fn(ok) {
           if ok {
             note_copied.set(path)
+          } else {
+            copy_failed.set(true)
           }
         })
       },

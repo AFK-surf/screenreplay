@@ -226,7 +226,7 @@ fn icon_turn_button(
 fn sr_acrylic(
   v : view::View,
   kind~ : desktop_ui::SurfaceKind = desktop_ui::SurfaceKind::Floating,
-  tint_alpha~ : Double = desktop_tokens::frost_tint_share,
+  tint_alpha~ : Double = 0.78,
   blur~ : Double = desktop_tokens::frost_blur,
   shares~ : Bool = false,
 ) -> Unit {
@@ -240,11 +240,11 @@ fn sr_acrylic(
       let th = desktop_tokens::theme(v)
       Some(paint::Glass::frosted(
         blur~,
-        tint=desktop_tokens::with_alpha(solid, tint_alpha),
+        tint=desktop_tokens::with_alpha(solid, if th.dark { tint_alpha } else { dmax(tint_alpha, 0.82) }),
         solid~,
-        saturation=desktop_tokens::frost_saturation,
-        rim_edge=1.0,
-        rim_lit=if th.dark { 0.14 } else { 0.35 },
+        saturation=1.15,
+        rim_edge=0.0,
+        rim_lit=if th.dark { 0.12 } else { 0.22 },
         shares_capture=shares,
       ))
     }

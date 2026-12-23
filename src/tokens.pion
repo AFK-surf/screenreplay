@@ -47,7 +47,7 @@ fn ui_muted() -> Int64 {
   tone(0xB7BBC2FFL, 0x4A4E55FFL)}
 
 fn ui_subtle() -> Int64 {
-  tone(0x9AA0A8FFL, 0x595E66FFL)}
+  tone(0xA6ACB4FFL, 0x595E66FFL)}
 
 fn ui_accent() -> Int64 {
   tone(0xEDEEF0FFL, 0x17181BFFL)}

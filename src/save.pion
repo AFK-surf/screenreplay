@@ -511,13 +511,23 @@ fn say_saved(s : String) -> Unit {
 fn saved_said(out : String, len : Double) -> Unit {
   saved_said_seq.v += 1
   let seq = saved_said_seq.v
+  let want_copy = export_copy.v
   let say = fn(copied : Bool) {
     // (said only while nothing was said since: a saved note closed or another one said is not brought back)
     if saved_said_seq.v == seq && saved_path.untracked() == out {
-      saved.set(tf(if copied { "已保存并复制 {0} 的片段" } else { "已保存 {0} 的片段" }, [clock(len)]))
+      saved.set(
+        tf(
+          if want_copy {
+            if copied { "已保存并复制 {0} 的片段" } else { "已保存 {0} 的片段，但没能复制到剪贴板" }
+          } else {
+            "已保存 {0} 的片段"
+          },
+          [clock(len)],
+        ),
+      )
     }
   }
-  if export_copy.v {
+  if want_copy {
     rp_copy_file_then(out, say)
   } else {
     say(false)
@@ -780,9 +790,9 @@ fn export_dialog(root : view::View) -> Unit {
     card.box(fn(info) {
       info
       .row(view::Live::Is(true))
-      .pad(view::Live::Is(10.0))
+      .pad(view::Live::Is(8.0))
       .gap(view::Live::Is(16.0))
-      .radius(view::Live::Is(10.0))
+      .radius(view::Live::Is(16.0))
       .ground(view::Live::By(fn() { tone(c_s2(), 0xF4F5F7FFL) }))
       .edge(view::Live::By(fn() { if is_dark() { (0.0, 0L) } else { (1.0, 0x00000014L) } }))
       .lines_up(view::Live::Is(Some(view::Along::Middle)))
@@ -791,7 +801,7 @@ fn export_dialog(root : view::View) -> Unit {
         pic
         .width(view::Live::Is(Some(160.0)))
         .height(view::Live::Is(Some(90.0)))
-        .radius(view::Live::Is(6.0))
+        .radius(view::Live::Is(8.0))
         .clips(view::Live::Is(true))
         .ground(view::Live::Is(picture_ground))
         |> ignore
@@ -1011,6 +1021,14 @@ fn export_dialog(root : view::View) -> Unit {
         }, at_once=true)
       }
     }, at_once=true)
+    card.show(fn() { !running() && export_error.get() != "" }, fn(err) {
+      desktop_ui::Alert(
+        err,
+        title=fn() { export_error.get() },
+        tone=desktop_ui::NoticeTone::Danger,
+      )
+      |> ignore
+    }, at_once=true)
     card.pick(running, fn(b, on) {
       if on {
         b.gap(view::Live::Is(8.0)).padding(view::Live::Is((0.0, 4.0, 0.0, 0.0))) |> ignore
@@ -1047,21 +1065,13 @@ fn export_dialog(root : view::View) -> Unit {
           .edge(view::Live::By(fn() { if w.focus_shown() { (1.5, focus_ring()) } else { (0.0, 0L) } }))
           .ground(view::Live::By(fn() { if w.pointed() { press_ground() } else { 0L } }))
           |> ignore
-          words(w, fn() {
-              if export_error.get() != "" {
-                export_error.get()
-              } else {
-                tf("存到 {0}", [clips_dir()])
-              }
-            }, 12.0, fn() {
-              if export_error.get() != "" {
-                warn()
-              } else if w.pointed() {
-                ui_muted()
-              } else {
-                ui_subtle()
-              }
-            })
+          words(w, fn() { tf("存到 {0}", [clips_dir()]) }, 12.0, fn() {
+            if w.pointed() {
+              ui_muted()
+            } else {
+              ui_subtle()
+            }
+          })
           .shrink(view::Live::Is(1.0))
           .min_width(view::Live::Is(Some(0.0)))
           .allow_ellipsis(view::Live::Is(true))

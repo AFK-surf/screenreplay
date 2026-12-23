@@ -811,3 +811,57 @@ test "invar suite, animated icons, IconTurn morphs, and idle quietness" {
   want_play.set(false)
   t2.dispose()
 }
+
+test "app_filter Only-this stays mounted when pointer moves onto pill and dock center is centered" {
+  test_reset_fixture()
+  still_motion.set(false)
+  apps_open.set(false)
+  let t = ui::Tester::tree(fn(root : view::View) {
+    the_root.v = Some(root)
+    ui::set_tree_theme(sf_ui_theme_now)
+    sr_provide_suite(root)
+    let _ = root.box(fn(b) { dock(b) })
+    apps_layer(root)
+  }, w=1280.0, h=720.0)
+  t.frame()
+  // Center dock capsule should be horizontally centered within 1 pt.
+  let back_btn = t.get(view::Role::Button, label="后退 15 秒")
+  let speed_btn = t.get(view::Role::Button, label="1×")
+  let dock_mid_x = (back_btn.rect.0 + (speed_btn.rect.0 + speed_btn.rect.2)) * 0.5
+  assert_true((dock_mid_x - 640.0).abs() <= 2.0, "center dock capsule sits at viewport center: " + dock_mid_x.to_string())
+
+  // Open app filter and hover first app row -> Only-this appears; moving pointer onto Only-this pill keeps it mounted and clickable.
+  apps_open.set(true)
+  t.frame(ms=200.0)
+  let code_row = t.get(view::Role::Button, label="Code")
+  t.move_to(code_row.rect.0 + 40.0, code_row.rect.1 + code_row.rect.3 * 0.5)
+  t.frame(ms=32.0)
+  let only_btn = t.get(view::Role::Button, label="只看它")
+  let (ox, oy, ow, oh) = only_btn.rect
+  assert_true(((oy + oh * 0.5) - (code_row.rect.1 + code_row.rect.3 * 0.5)).abs() <= 1.0, "Only-this pill vertically centered in row")
+  t.move_to(ox + ow * 0.5, oy + oh * 0.5)
+  t.frame(ms=32.0)
+  assert_true(t.query(view::Role::Button, label="只看它").is_some(), "Only-this pill stays mounted while hovered")
+  t.tap(ox + ow * 0.5, oy + oh * 0.5)
+  t.frame(ms=32.0)
+  assert_true(app_filter.untracked().length() == 1 && app_filter.untracked()[0] == "Code", "clicking Only-this filters to Code")
+  apps_open.set(false)
+  app_filter.set([])
+  t.dispose()
+}
+
+test "recording dot and sponsor card stay idle at rest (idle_2s == 0)" {
+  test_reset_fixture()
+  still_motion.set(false)
+  let t = ui::Tester::tree(fn(root : view::View) {
+    the_root.v = Some(root)
+    ui::set_tree_theme(sf_ui_theme_now)
+    sr_provide_suite(root)
+    title_bar(root)
+    sponsor_card(root)
+  }, w=1280.0, h=400.0)
+  t.frame()
+  t.frame(ms=1000.0)
+  assert_eq_int(desktop_audit::host_frames_over(t, 2000.0), 0, "titlebar recording dot and sponsor card must be idle over 2s at rest")
+  t.dispose()
+}

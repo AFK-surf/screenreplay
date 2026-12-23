@@ -141,7 +141,7 @@ fn clip_card(parent : view::View, name : String) -> Unit {
     })
     |> ignore
     card.box(fn(foot) {
-      foot.row(view::Live::Is(true)).height(view::Live::Is(Some(34.0))).gap(view::Live::Is(2.0)).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
+      foot.row(view::Live::Is(true)).min_height(view::Live::Is(Some(40.0))).gap(view::Live::Is(2.0)).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
       foot.box(fn(n) {
         n.grow(view::Live::Is(1.0)).basis(view::Live::Is(Some(0.0))).min_width(view::Live::Is(Some(0.0))).gap(view::Live::Is(2.0)).clips(view::Live::Is(true)) |> ignore
         words(n, fn() { clip_title(name) }, 13.0, ui_text, weight=500).min_width(view::Live::Is(Some(0.0))).allow_ellipsis(view::Live::Is(true)) |> ignore
@@ -166,10 +166,14 @@ fn clip_card(parent : view::View, name : String) -> Unit {
           }, danger=true, small=true)
           tip(del, fn() { t(if is_mac() { "移到废纸篓" } else { "移到回收站" }) })
         } else {
-          icon_button(b, fn() { "copy" }, fn() { t("复制") }, fn() {
+          let (copied, copied_lately) = b.holds_for(1600.0, later=true)
+          icon_turn_button(b, desktop_ui::IconTurn::CopyCheck(copied_lately), fn() { t("复制") }, fn() {
             library_said_seq.v += 1
             let seq = library_said_seq.v
             rp_copy_file_then(path, fn(ok) {
+              if ok {
+                copied()
+              }
               // (said only while nothing was said since: a deleted clip's note is not said over)
               if library_said_seq.v != seq {
                 return
@@ -182,7 +186,7 @@ fn clip_card(parent : view::View, name : String) -> Unit {
                 },
               )
             })
-          })
+          }, tip_words=fn() { if copied_lately() { t("已复制") } else { t("复制") } })
           |> ignore
           icon_button(b, fn() { "folder" }, fn() { t(if is_mac() { "在 Finder 中显示" } else { "打开位置" }) }, fn() { rp_reveal(cstr(path)) }) |> ignore
           icon_button(b, fn() { "trash" }, fn() { t("删除") }, fn() { delete_pending.set(name) }) |> ignore

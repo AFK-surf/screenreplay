@@ -96,7 +96,7 @@ fn window_key(parent : view::View, label : () -> String, icon : () -> String, pr
         } else {
           ui_muted()
         }
-      }), name_now=icon)
+      }), name_now=icon, optical=desktop_tokens::Optical::Auto)
     |> ignore
   })
   |> ignore}
@@ -408,7 +408,14 @@ fn controls(parent : view::View) -> Unit {
       mid.row(view::Live::Is(true)).gap(view::Live::Is(6.0)).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
       let slot_w = 112.0
       mid.box(fn(l) {
-        l.row(view::Live::Is(true)).width(view::Live::By(fn() { Some(if clipping.get() { slot_w } else { 0.0 }) })).lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::End)).padding(view::Live::Is((0.0, 0.0, 10.0, 0.0))) |> ignore
+        l
+        .row(view::Live::Is(true))
+        .width(view::Live::Is(Some(slot_w)))
+        .lines_up(view::Live::Is(Some(view::Along::Middle)))
+        .lies_along(view::Live::Is(view::Lies::End))
+        .padding(view::Live::Is((0.0, 0.0, 8.0, 0.0)))
+        .laid_nowhere(view::Live::By(fn() { !clipping.get() }))
+        |> ignore
         l.show(fn() { clipping.get() }, fn(b) {
           words(b, fn() {
             let (a, z) = (clip_a.get(), clip_b.get())
@@ -437,7 +444,7 @@ fn controls(parent : view::View) -> Unit {
       capsule_rule(mid)
       speed_key(mid, exports=true)
       }) |> ignore
-      mid.box(fn(r) { r.width(view::Live::By(fn() { Some(if clipping.get() { slot_w } else { 0.0 }) })) |> ignore }) |> ignore
+      mid.box(fn(r) { r.width(view::Live::Is(Some(slot_w))).laid_nowhere(view::Live::By(fn() { !clipping.get() })) |> ignore }) |> ignore
     })
     |> ignore
     row.box(fn(right) {
