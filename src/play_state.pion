@@ -46,7 +46,7 @@ fn play_state_over(pic : view::View, told? : signals::Signal[(Int, Bool)], playi
       }))
       .scale(view::Live::By(fn() { if motion_off() { 1.0 } else { 0.8 + 0.45 * way.shown(f) } }))
       |> ignore
-      sf_icon_node(f, "", 28.0, view::Live::By(white), name_now=fn() { if told.get().1 { "play" } else { "pause" } })
+      sf_icon_node(f, "", 28.0, view::Live::By(white), name_now=fn() { if told.get().1 { "play" } else { "pause" } }, optical=desktop_tokens::Optical::Auto)
       |> ignore
     })
     |> ignore
@@ -72,7 +72,7 @@ fn play_state_over(pic : view::View, told? : signals::Signal[(Int, Bool)], playi
       .height(view::Live::Is(Some(22.0)))
       .padding(view::Live::Is((8.0, 0.0, 8.0, 0.0)))
       .gap(view::Live::Is(6.0))
-      .radius(view::Live::Is(5.0))
+      .radius(view::Live::Is(6.0))
       .ground(view::Live::Is(0x00000099L))
       .lines_up(view::Live::Is(Some(view::Along::Middle)))
       .offset(view::Live::Is((12.0, 12.0)))
@@ -80,7 +80,7 @@ fn play_state_over(pic : view::View, told? : signals::Signal[(Int, Bool)], playi
       .laid_nowhere(view::Live::By(fn() { way.shown(b) <= 0.0 }))
       |> ignore
       sf_icon_node(b, "pause", 10.0, view::Live::By(white)) |> ignore
-      words(b, fn() { t("已暂停") }, 12.0, white) |> ignore
+      words(b, fn() { t("已暂停") }, 12.0, white).words_trim(view::Live::Is(true)) |> ignore
     })
     |> ignore
   })

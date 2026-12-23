@@ -43,22 +43,14 @@ fn sponsor_card(p : view::View) -> Unit {
   }, fn(card) {
     let hand = motion::NodeWay::new(0.0)
     let lift = motion::NodeWay::new(0.0)
-    let steam = motion::NodeWay::new(0.0)
+    let steam = motion::NodeWay::new(0.45)
     let heart = motion::NodeWay::new(0.0)
-    let sheen = motion::NodeWay::new(0.0)
-    let glow = motion::NodeWay::new(0.0)
+    let sheen = motion::NodeWay::new(1.0)
+    let glow = motion::NodeWay::new(1.0)
     let held = motion::NodeWay::new(1.0)
-    let still = motion_off_now()
-    if !still {
-      steam.go_ms(card, 2.45, steam_breath * 2.0, ease=ui::Ease::Linear)
-      sheen.go(card, 1.0, motion::tween(820.0, ease=ui::Ease::Out, delay=240.0))
-      glow.go_ms(card, 1.0, 900.0, ease=ui::Ease::Linear)
-    } else {
-      steam.put(0.45)
-    }
     // REPLAY_DEV_POINTER=1: synthetic test pointer doesn't trigger pointed(), fall back to pointer_within().
     let dev_hand = ui::env("REPLAY_DEV_POINTER") == "1"
-    card.reacts(fn() { card.pointed() || card.focus_shown() || (dev_hand && card.pointer_within()) }, fn(on) {
+    card.reacts(fn() { card.pointed() || card.focus_shown() || (dev_hand && card.pointer_within()) }, at_start=false, fn(on) {
       if motion_off() {
         hand.put(if on { 1.0 } else { 0.0 })
         return
@@ -67,18 +59,7 @@ fn sponsor_card(p : view::View) -> Unit {
       lift.go_ms(card, if on { 1.0 } else { 0.0 }, 240.0, ease=ui::Ease::Move)
       if on {
         let from = steam.target()
-        steam.go_ms(card, from + 100.0, steam_breath * 100.0, ease=ui::Ease::Linear)
-        let h = heart.value_at(now())
-        if h <= 0.0 || h >= 1.0 {
-          heart.put(0.0)
-          heart.go_ms(card, 1.0, 1100.0, ease=ui::Ease::Linear)
-        }
-        sheen.put(0.0)
-        sheen.go_ms(card, 1.0, 820.0)
-      } else {
-        let now_at = steam.value_at(now())
-        let rest = (now_at - 0.45).ceil() + 0.45
-        steam.go_ms(card, rest, dmax(1.0, (rest - now_at) * steam_breath), ease=ui::Ease::Linear)
+        steam.go_ms(card, from + 1.0, steam_breath, ease=ui::Ease::Linear)
       }
     })
     card.reacts(fn() { card.pressed() }, fn(on) {

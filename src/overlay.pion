@@ -1,8 +1,12 @@
-import "lg"
+import "desktop_tokens"
+import "desktop_ui"
 import "kit"
 import "motion"
 import "signals"
 import "view"
+
+let sr_menu_card : signals::Ref[Option[desktop_ui::MenuCard]] = signals::ref_new(None)
+let sr_menu_anchor_view : signals::Ref[Option[view::View]] = signals::ref_new(None)
 
 fn sr_tip_look() -> kit::TipLook {
   kit::TipLook::{
@@ -67,39 +71,15 @@ fn shortcut_words(action : String) -> String {
     "save" => "Enter"
     "settings" => if mac { "⌘," } else { "Ctrl+," }
     _ => ""
-  }}
+  }
+}
 
 let menu_min_w : Double = 200.0
 let menu_max_w : Double = 340.0
 let menu_pad_x : Double = 28.0
 let menu_gap_x : Double = 8.0
-let menu_check_col_w : Double = 23.0
 let menu_label_size : Double = 14.0
 let menu_key_size : Double = 12.0
-
-fn menu_panel_width(entries : Array[Option[MenuEntry]]) -> Double {
-  let mut checks = false
-  for e in entries {
-    match e {
-      Some(m) if m.key == "✓" => checks = true
-      _ => ()
-    }
-  }
-  let mut max_w = menu_min_w
-  for e in entries {
-    match e {
-      Some(m) => {
-        let mut row_w = menu_pad_x + (if checks { menu_check_col_w } else { 0.0 }) + sf_node_words_w(m.label, menu_label_size)
-        if !checks && m.key != "" {
-          row_w += menu_gap_x + sf_node_words_w(m.key, menu_key_size)
-        }
-        max_w = dmax(max_w, row_w)
-      }
-      None => ()
-    }
-  }
-  clamp(max_w.ceil(), menu_min_w, menu_max_w)
-}
 
 // Shorten long app names on UTF-8 codepoint boundaries inside the quotes so the action
 // suffix ("」这一整段" / closing quote) and trailing duration stay inside the menu panel.
@@ -137,8 +117,14 @@ pub struct MenuEntry {
 fn open_menu(x : Double, y : Double, entries : Array[Option[MenuEntry]]) -> Unit {
   tips.dismiss()
   menu_anchor.v = None
+  sr_menu_anchor_view.v = None
   menu_shown.set(Some((x, y, entries)))
-  menu_up.set(true)}
+  menu_up.set(true)
+  match sr_menu_card.v {
+    Some(card) => card.show(anew=true)
+    None => ()
+  }
+}
 
 fn open_menu_under(anchor : view::View, entries : Array[Option[MenuEntry]], above? : Bool) -> Unit {
   let above = match above { Some(__mbt_v) => __mbt_v, None => false }
@@ -146,12 +132,23 @@ fn open_menu_under(anchor : view::View, entries : Array[Option[MenuEntry]], abov
   tips.dismiss()
   menu_shown.set(Some((0.0, 0.0, entries)))
   menu_anchor.v = Some(anchor.id())
+  sr_menu_anchor_view.v = Some(anchor)
   menu_above.v = above
-  menu_up.set(true)}
+  menu_up.set(true)
+  match sr_menu_card.v {
+    Some(card) => card.show(anew=true)
+    None => ()
+  }
+}
 
 fn close_menu() -> Unit {
+  match sr_menu_card.v {
+    Some(card) => if card.up_now() { card.close() }
+    None => ()
+  }
   menu_shown.set(None)
-  menu_up.set(false)}
+  menu_up.set(false)
+}
 
 fn open_moment_menu(x : Double, y : Double, at : Double, at_playhead : Bool) -> Unit {
   if segs.is_empty() {
@@ -206,7 +203,8 @@ fn open_moment_menu(x : Double, y : Double, at : Double, at_playhead : Bool) -> 
     }
     Option::None => ()
   }
-  open_menu(x, y, entries)}
+  open_menu(x, y, entries)
+}
 
 // Clip one app's whole continuous stretch (from where it came to the front to where it left).
 fn clip_stretch(a : Double, z : Double) -> Unit {
@@ -214,108 +212,99 @@ fn clip_stretch(a : Double, z : Double) -> Unit {
   let end = dmin(span(), z)
   clip_b.set(end)
   clip_a.set(dmax(0.0, dmin(a, end - 1000.0)))
-  show_clip()}
+  show_clip()
+}
 
 fn kbd(parent : view::View, key : String) -> Unit {
-  kbd_by(parent, fn() { key })}
+  desktop_ui::Kbd(parent, keys=[key]) |> ignore
+}
 
 fn kbd_by(parent : view::View, key : () -> String) -> Unit {
-  parent.box(fn(k) {
-    k
-    .height(view::Live::Is(Some(20.0)))
-    .min_width(view::Live::Is(Some(20.0)))
-    .padding(view::Live::Is((6.0, 0.0, 6.0, 0.0)))
-    .radius(view::Live::Is(5.0))
-    .ground(view::Live::By(c_s3))
-    .edge(view::Live::By(fn() { (1.0, hair()) }))
-    .lines_up(view::Live::Is(Some(view::Along::Middle)))
-    .lies_along(view::Live::Is(view::Lies::Middle))
-    |> ignore
-    words(k, key, 12.0, ui_muted, weight=500) |> ignore
-  })
-  |> ignore}
-
-fn menu_layer(root : view::View) -> Unit {
-  root.box(fn(o) {
-    o.over(view::Live::Is(true)).over_all(view::Live::Is(true)) |> ignore
-    o.show(fn() { menu_shown.get() is Some(_) }, fn(m) {
-      m.over(view::Live::Is(true)).modal(view::Live::Is(true)).presses(view::Live::Is(true)).says(view::Live::By(fn() { Some(view::said(view::Role::Button, label=t("关闭菜单"))) })).lines_up(view::Live::Is(Some(view::Along::Start))).on_press(close_menu) |> ignore
-      m.on_menu(fn(_) { close_menu() }) |> ignore
-      layer_keys(m, ["escape"])
-      m.box(fn(panel) {
-        let open = motion::NodeWay::new(0.0)
-        open.go_ms(panel, 1.0, if motion_off_now() { 1.0 } else { 120.0 })
-        panel
-        .alpha(view::Live::By(fn() { open.shown(panel) }))
-        .scale(view::Live::By(fn() { if motion_off() { 1.0 } else { 0.96 + 0.04 * open.shown(panel) } }), about=if menu_above.v { view::Pivot::At(0.5, 1.0) } else { view::Pivot::At(1.0, 0.0) })
-        .presses(view::Live::Is(true))
-        .says(view::Live::By(fn() { Some(view::said(view::Role::Menu, label=t("菜单"))) }))
-        |> ignore
-        match menu_anchor.v {
-          Some(a) =>
-            if menu_above.v {
-              panel.beside(a, side=view::Side::Top, along=view::Along::Middle, offset=6.0) |> ignore
-            } else {
-              panel.beside(a, side=view::Side::Bottom, along=view::Along::End, offset=6.0) |> ignore
-            }
-          None => ()
-        }
-        panel
-        .offset(view::Live::By(fn() {
-          if menu_anchor.v is Some(_) {
-            return (0.0, 0.0)
-          }
-          match menu_shown.get() {
-            Option::Some((x, y, es)) => {
-              let (ww, wh) = panel.window()
-              let mut h = 8.0
-              for e in es {
-                h += if e is Some(_) { 32.0 } else { 9.0 }
-              }
-              let menu_w = menu_panel_width(es)
-              let x = clamp(x, 8.0, dmax(8.0, ww - menu_w - 8.0))
-              let y = if y + h > wh - 8.0 { dmax(8.0, y - h) } else { y }
-              (x, y)
-            }
-            Option::None => (0.0, 0.0)
-          }
-        }))
-        |> ignore
-        lg::liquid_menu_panel_node(panel, fn() {
-          match menu_shown.get() {
-            Option::Some((_, _, es)) => {
-              let mut checks = false
-              for e in es {
-                match e {
-                  Some(m) if m.key == "✓" => checks = true
-                  _ => ()
-                }
-              }
-              arr_map(es, fn(e) {
-                match e {
-                  None => lg::LiquidMenuEntry::separator()
-                  Some(m) =>
-                    if checks {
-                      lg::LiquidMenuEntry::check(label=m.label, checked=fn() { m.key == "✓" }, on_toggle=fn() {
-                        close_menu()
-                        (m.act)()
-                      })
-                    } else {
-                      lg::LiquidMenuEntry::item(label=m.label, on_select=m.act, shortcut=m.key)
-                    }
-                }
-              })
-            }
-            Option::None => []
-          }
-        }, close_menu, min_width=menu_min_w, max_width=menu_max_w)
-        |> ignore
-      })
-      |> ignore
-    }, at_once=true)
+  parent.box(fn(slot) {
+    slot.pick(key, fn(b, k) {
+      if k != "" {
+        desktop_ui::Kbd(b, keys=[k]) |> ignore
+      }
+    }, at_once=true, contents=true)
   })
   |> ignore
-  tips.mount(root).over_all(view::Live::Is(true)) |> ignore}
+}
+
+fn sr_menu_entries() -> Array[desktop_ui::MenuEntry] {
+  match menu_shown.get() {
+    Option::Some((_, _, es)) => {
+      let mut checks = false
+      for e in es {
+        match e {
+          Some(m) if m.key == "✓" => checks = true
+          _ => ()
+        }
+      }
+      arr_map(es, fn(e) {
+        match e {
+          None => desktop_ui::MenuEntry::rule()
+          Some(m) =>
+            if checks {
+              desktop_ui::MenuEntry::check(m.label, checked=fn() { m.key == "✓" }, on_toggle=fn(_) {
+                close_menu()
+                (m.act)()
+              })
+            } else {
+              desktop_ui::MenuEntry::item(m.label, on_press=fn() {
+                close_menu()
+                (m.act)()
+              }, note=m.key)
+            }
+        }
+      })
+    }
+    Option::None => []
+  }
+}
+
+fn menu_layer(root : view::View) -> Unit {
+  sr_provide_suite(root)
+  let card = desktop_ui::MenuCard::new()
+  sr_menu_card.v = Some(card)
+  let panel = desktop_ui::MenuPanel::new(close_menu)
+  root.box(fn(o) {
+    o.over(view::Live::Is(true)).over_all(view::Live::Is(true)).points(view::Live::Is(false)) |> ignore
+    desktop_ui::menu_card(
+      o,
+      card,
+      place=fn() {
+        match sr_menu_anchor_view.v {
+          Some(a) if a.alive() =>
+            if menu_above.v {
+              desktop_ui::MenuPlace::beside(a, side=view::Side::Top, along=view::Along::Middle, offset=6.0)
+            } else {
+              desktop_ui::MenuPlace::beside(a, side=view::Side::Bottom, along=view::Along::End, offset=6.0)
+            }
+          _ =>
+            match menu_shown.untracked() {
+              Option::Some((x, y, _)) => desktop_ui::MenuPlace::at(root, x, y)
+              Option::None => desktop_ui::MenuPlace::at(root, 0.0, 0.0)
+            }
+        }
+      },
+      holds=fn() { desktop_ui::menu_entries_any(sr_menu_entries()) },
+      keeps=fn() { panel.kept() },
+      min_w=menu_min_w,
+      max_w=menu_max_w,
+      rows=fn(_c, opened) {
+        desktop_ui::menu_rows(opened, sr_menu_entries, panel, label=fn() { t("菜单") })
+      },
+    )
+    o.reacts(fn() { card.is_up() }, fn(up) {
+      if !up && menu_up.untracked() {
+        menu_shown.set(None)
+        menu_up.set(false)
+      }
+    }, at_start=false)
+  })
+  |> ignore
+  tips.mount(root).over_all(view::Live::Is(true)) |> ignore
+}
 
 fn tell(words : String, icon? : String) -> Unit {
   let icon = match icon { Some(__mbt_v) => __mbt_v, None => "info" }
@@ -331,7 +320,8 @@ fn tell(words : String, icon? : String) -> Unit {
         }
       })
     None => ()
-  }}
+  }
+}
 
 fn told_layer(parent : view::View) -> Unit {
   parent.box(fn(o) {
@@ -339,24 +329,23 @@ fn told_layer(parent : view::View) -> Unit {
     let way = motion::NodeWay::new(0.0)
     let kept = signals::ref_new("")
     o.reacts(fn() { told.get().0 != "" }, fn(on) {
-      way.go_ms(o, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 120.0 } else { 200.0 })
+      way.go_ms(o, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 120.0 } else { 85.0 })
     })
-    o.box(fn(c) {
+    desktop_ui::Surface(o, kind=desktop_ui::SurfaceKind::Floating, radius=desktop_ui::SurfaceRadius::Capsule, lift=desktop_ui::SurfaceLift::Overlay, children=fn(c) {
+      sr_acrylic(c, kind=desktop_ui::SurfaceKind::Floating, tint_alpha=0.70)
       c
       .row(view::Live::Is(true))
       .gap(view::Live::Is(8.0))
       .height(view::Live::Is(Some(36.0)))
       .padding(view::Live::Is((12.0, 0.0, 14.0, 0.0)))
-      .radius(view::Live::Is(18.0))
-      .ground(view::Live::By(c_s1))
-      .edge(view::Live::By(fn() { (1.0, hair2()) }))
-      .shadow(view::Live::By(fn() { (24.0, 6.0, sheet_shadow()) }))
       .lines_up(view::Live::Is(Some(view::Along::Middle)))
       .alpha(view::Live::By(fn() { way.shown(c) }))
       .offset(view::Live::By(fn() { (0.0, if motion_off() { 0.0 } else { -6.0 * (1.0 - way.shown(c)) }) }))
       .laid_nowhere(view::Live::By(fn() { way.shown(c) <= 0.0 && told.get().0 == "" }))
       |> ignore
-      sf_icon_node(c, "", 16.0, view::Live::By(ui_muted), name_now=fn() { told.get().1 }) |> ignore
+      c.pick(fn() { sr_icon_name(told.get().1) }, fn(b, n) {
+        desktop_ui::AnimatedGlyph(b, name=n, size=16.0, done=fn() { told.get().2 }, brisk=true, ink=desktop_ui::Ink::Secondary) |> ignore
+      }, at_once=true, contents=true)
       words(c, fn() {
         let w = told.get().0
         if w != "" {
@@ -368,7 +357,8 @@ fn told_layer(parent : view::View) -> Unit {
     })
     |> ignore
   })
-  |> ignore}
+  |> ignore
+}
 
 // When shown=true, copy directly from the player's GPU surface to avoid re-decoding from a keyframe.
 fn copy_frame(at : Double, shown? : Bool) -> Unit {
@@ -390,17 +380,17 @@ fn copy_frame(at : Double, shown? : Bool) -> Unit {
       return
     }
   }
-  __mbt_local_copy_frame_wait_10()}
+  __mbt_local_copy_frame_wait_10()
+}
+
 fn __mbt_local_copy_frame_wait_10() -> Unit {
-    match rp_frame_copy_state() {
-      2 => tell(t("已复制当前帧"), icon="check-circle")
-      3 => tell(t("没能复制到剪贴板"))
-      _ =>
-        match the_root.v {
-          Some(r) => r.at_moment(now() + 8.0, fn() { __mbt_local_copy_frame_wait_10() }) |> ignore
-          None => ()
-        }
-    }
+  match rp_frame_copy_state() {
+    2 => tell(t("已复制当前帧"), icon="check-circle")
+    3 => tell(t("没能复制到剪贴板"))
+    _ =>
+      match the_root.v {
+        Some(r) => r.at_moment(now() + 8.0, fn() { __mbt_local_copy_frame_wait_10() }) |> ignore
+        None => ()
+      }
   }
-
-
+}

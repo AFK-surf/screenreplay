@@ -1,8 +1,9 @@
 import "codec"
 import "collections"
+import "desktop_tokens"
+import "desktop_ui"
 import "dmath"
 import "utf16"
-import "headless"
 import "motion"
 import "signals"
 import "ui"
@@ -510,13 +511,23 @@ fn say_saved(s : String) -> Unit {
 fn saved_said(out : String, len : Double) -> Unit {
   saved_said_seq.v += 1
   let seq = saved_said_seq.v
+  let want_copy = export_copy.v
   let say = fn(copied : Bool) {
     // (said only while nothing was said since: a saved note closed or another one said is not brought back)
     if saved_said_seq.v == seq && saved_path.untracked() == out {
-      saved.set(tf(if copied { "已保存并复制 {0} 的片段" } else { "已保存 {0} 的片段" }, [clock(len)]))
+      saved.set(
+        tf(
+          if want_copy {
+            if copied { "已保存并复制 {0} 的片段" } else { "已保存 {0} 的片段，但没能复制到剪贴板" }
+          } else {
+            "已保存 {0} 的片段"
+          },
+          [clock(len)],
+        ),
+      )
     }
   }
-  if export_copy.v {
+  if want_copy {
     rp_copy_file_then(out, say)
   } else {
     say(false)
@@ -653,68 +664,19 @@ fn format_hint(f : Int) -> String {
   }}
 
 fn segmented(parent : view::View, labels : () -> Array[String], chosen : () -> Int, choose : (Int) -> Unit) -> Unit {
-  let col = fn() {
-    arr_fold(labels(), 48.0, fn(m, l) { dmax(m, sf_node_words_w(l, 12.0, weight=500).ceil() + 20.0) })
-  }
-  // Wrap in a row so parent cross-axis stretch does not widen the track beyond its options.
-  parent.box(fn(line) { line.row(view::Live::Is(true)) |> ignore ; segmented_track(line, labels, chosen, choose, col) }) |> ignore}
-
-// Guard out-of-range index when option count shrinks before each() unmounts the cell.
-fn label_at(labels : () -> Array[String], i : Int) -> String {
-  let ls = labels()
-  if i < ls.length() {
-    ls[i]
-  } else {
-    ""
-  }}
-
-fn segmented_track(parent : view::View, labels : () -> Array[String], chosen : () -> Int, choose : (Int) -> Unit, col : () -> Double) -> Unit {
-  parent.box(fn(track) {
-    track.row(view::Live::Is(true)).pad(view::Live::Is(2.0)).radius(view::Live::Is(14.0)).ground(view::Live::By(fn() { tone(c_bg(), c_s2()) })) |> ignore
-    let slide = motion::NodeWay::new(signals::untracked(chosen).to_double())
-    track.reacts(chosen, fn(i) {
-      slide.go_ms(track, i.to_double(), if motion_off() { 1.0 } else { 180.0 })
-    })
-    track.box(fn(o) {
-      o.over(view::Live::Is(true)).padding(view::Live::Is((2.0, 2.0, 2.0, 2.0))).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
-      o.box(fn(g) {
-        g
-        .height(view::Live::Is(Some(24.0)))
-        .radius(view::Live::Is(12.0))
-        .ground(view::Live::By(fn() { tone(c_s4(), 0xFFFFFFFFL) }))
-        .shadow(view::Live::By(fn() { if is_dark() { (0.0, 0.0, 0L) } else { (2.0, 1.0, 0x1112142EL) } }))
-        .width(view::Live::By(fn() { Some(col()) }))
-        .offset(view::Live::By(fn() { (slide.shown(g) * col(), 0.0) }))
-        |> ignore
-      })
-      |> ignore
-    })
+  parent.box(fn(line) {
+    line.row(view::Live::Is(true)) |> ignore
+    desktop_ui::Segmented(
+      line,
+      labels~,
+      selected=chosen,
+      on_select=choose,
+      size=desktop_ui::SegmentedSize::Compact,
+    )
     |> ignore
-    track.each(fn() { collections::arr_makei(labels().length(), fn(i) { i }) }, fn(i : Int) -> Int { i }, fn(cell, i) {
-      let i = i.untracked()
-      pressable(cell, fn() { label_at(labels, i) }, fn() { choose(i) }, fn(b) {
-        b
-        .height(view::Live::Is(Some(24.0)))
-        .width(view::Live::By(fn() { Some(col()) }))
-        .radius(view::Live::Is(12.0))
-        .lines_up(view::Live::Is(Some(view::Along::Middle)))
-        .lies_along(view::Live::Is(view::Lies::Middle))
-        .cursor(view::Live::Is(Some(view::Cursor::Arrow)))
-        .edge(view::Live::By(fn() { if b.focus_shown() { (1.5, focus_ring()) } else { (0.0, 0L) } }))
-        .ground(view::Live::By(fn() { if chosen() != i && b.pointed() { tone(c_s2(), c_s3()) } else { 0L } }))
-        |> ignore
-        b.box(fn(w) {
-          w
-          .words(view::Live::By(fn() { label_at(labels, i) }), look={ ..view::words_plain, size: 12.0, weight: 500, line: 17.0, wrap: false })
-          .ink(view::Live::By(fn() { if chosen() == i { ui_text() } else { ui_muted() } }))
-          |> ignore
-        })
-        |> ignore
-      })
-      |> ignore
-    }, at_once=true)
   })
-  |> ignore}
+  |> ignore
+}
 
 fn setting_row(parent : view::View, first : Bool, title : () -> String, note : () -> String, control : (view::View) -> Unit, note_ink? : () -> Int64) -> Unit {
   let note_ink = match note_ink { Some(__mbt_v) => __mbt_v, None => ui_subtle }
@@ -763,11 +725,12 @@ fn sheet(root : view::View, open : () -> Bool, close : () -> Unit, w : Double, b
   let keys = match keys { Some(__mbt_v) => __mbt_v, None => ["escape"] }
   let over = match over { Some(__mbt_v) => __mbt_v, None => fn(_) {  } }
 
+  sr_provide_suite(root)
   root.box(fn(layer) {
     layer.over(view::Live::Is(true)).over_all(view::Live::Is(true)) |> ignore
     let way = motion::NodeWay::new(0.0)
     layer.reacts(open, fn(on) {
-      way.go_ms(layer, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 140.0 } else { 120.0 })
+      way.go_ms(layer, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 130.0 } else { 85.0 })
     })
     layer.show(fn() { open() || way.shown(layer) > 0.0 }, fn(s) {
       s
@@ -780,19 +743,15 @@ fn sheet(root : view::View, open : () -> Bool, close : () -> Unit, w : Double, b
       .on_press(fn() { if signals::untracked(can_close) { close() } })
       |> ignore
       layer_keys(s, keys)
-      s.box(fn(card) {
+      desktop_ui::Surface(s, kind=desktop_ui::SurfaceKind::Dialog, radius=desktop_ui::SurfaceRadius::R(desktop_tokens::r_l), lift=desktop_ui::SurfaceLift::Overlay, clips=bare, children=fn(card) {
+        sr_acrylic(card, kind=desktop_ui::SurfaceKind::Dialog, tint_alpha=0.74)
         card
         .width(view::Live::Is(Some(w)))
-        .ground(view::Live::By(c_s1))
-        .edge(view::Live::By(fn() { (1.0, hair2()) }))
-        .radius(view::Live::Is(12.0))
         .padding(view::Live::Is(if bare { (0.0, 0.0, 0.0, 0.0) } else { (24.0, 20.0, 24.0, 20.0) }))
         .gap(view::Live::Is(if bare { 0.0 } else { 12.0 }))
         .height(view::Live::Is(if h > 0.0 { Some(h) } else { None }))
-        .clips(view::Live::Is(bare))
         .presses(view::Live::Is(true))
         .on_press(fn() {  })
-        .shadow(view::Live::By(fn() { (60.0, 20.0, sheet_shadow()) }))
         .alpha(view::Live::By(fn() { way.shown(card) }))
         .scale(view::Live::By(fn() { if motion_off() { 1.0 } else { 0.97 + 0.03 * way.shown(card) } }))
         |> ignore
@@ -831,9 +790,9 @@ fn export_dialog(root : view::View) -> Unit {
     card.box(fn(info) {
       info
       .row(view::Live::Is(true))
-      .pad(view::Live::Is(10.0))
+      .pad(view::Live::Is(8.0))
       .gap(view::Live::Is(16.0))
-      .radius(view::Live::Is(10.0))
+      .radius(view::Live::Is(16.0))
       .ground(view::Live::By(fn() { tone(c_s2(), 0xF4F5F7FFL) }))
       .edge(view::Live::By(fn() { if is_dark() { (0.0, 0L) } else { (1.0, 0x00000014L) } }))
       .lines_up(view::Live::Is(Some(view::Along::Middle)))
@@ -842,7 +801,7 @@ fn export_dialog(root : view::View) -> Unit {
         pic
         .width(view::Live::Is(Some(160.0)))
         .height(view::Live::Is(Some(90.0)))
-        .radius(view::Live::Is(6.0))
+        .radius(view::Live::Is(8.0))
         .clips(view::Live::Is(true))
         .ground(view::Live::Is(picture_ground))
         |> ignore
@@ -1062,16 +1021,18 @@ fn export_dialog(root : view::View) -> Unit {
         }, at_once=true)
       }
     }, at_once=true)
+    card.show(fn() { !running() && export_error.get() != "" }, fn(err) {
+      desktop_ui::Alert(
+        err,
+        title=fn() { export_error.get() },
+        tone=desktop_ui::NoticeTone::Danger,
+      )
+      |> ignore
+    }, at_once=true)
     card.pick(running, fn(b, on) {
       if on {
         b.gap(view::Live::Is(8.0)).padding(view::Live::Is((0.0, 4.0, 0.0, 0.0))) |> ignore
-        b.box(fn(bar) {
-          bar.height(view::Live::Is(Some(6.0))).radius(view::Live::Is(3.0)).ground(view::Live::By(c_bg)).clips(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
-          let fill = motion::NodeWay::new(export_done.untracked())
-          bar.reacts(fn() { export_done.get() }, fn(v) { fill.go_ms(bar, v, if motion_off() { 1.0 } else { 150.0 }) })
-          bar.box(fn(f) { f.height(view::Live::Is(Some(6.0))).ground(view::Live::By(ui_text)).width_share(view::Live::By(fn() { fill.shown(f) })) |> ignore }) |> ignore
-        })
-        |> ignore
+        desktop_ui::ProgressBar(b, value=fn() { export_done.get() }, label=fn() { t("正在保存") }) |> ignore
         b.box(fn(r) {
           r.row(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
           words(r, fn() { tf("正在保存 {0}%", [(export_done.get() * 100.0).floor().to_int().to_string()]) }, 12.0, ui_muted) |> ignore
@@ -1104,21 +1065,13 @@ fn export_dialog(root : view::View) -> Unit {
           .edge(view::Live::By(fn() { if w.focus_shown() { (1.5, focus_ring()) } else { (0.0, 0L) } }))
           .ground(view::Live::By(fn() { if w.pointed() { press_ground() } else { 0L } }))
           |> ignore
-          words(w, fn() {
-              if export_error.get() != "" {
-                export_error.get()
-              } else {
-                tf("存到 {0}", [clips_dir()])
-              }
-            }, 12.0, fn() {
-              if export_error.get() != "" {
-                warn()
-              } else if w.pointed() {
-                ui_muted()
-              } else {
-                ui_subtle()
-              }
-            })
+          words(w, fn() { tf("存到 {0}", [clips_dir()]) }, 12.0, fn() {
+            if w.pointed() {
+              ui_muted()
+            } else {
+              ui_subtle()
+            }
+          })
           .shrink(view::Live::Is(1.0))
           .min_width(view::Live::Is(Some(0.0)))
           .allow_ellipsis(view::Live::Is(true))
@@ -1151,13 +1104,10 @@ fn saved_note(parent : view::View) -> Unit {
     o.reacts(fn() { saved.get() != "" }, fn(on) {
       way.go_ms(o, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 180.0 } else { 140.0 })
     })
-    o.box(fn(n) {
+    desktop_ui::Surface(o, kind=desktop_ui::SurfaceKind::Floating, radius=desktop_ui::SurfaceRadius::R(desktop_tokens::r_m), lift=desktop_ui::SurfaceLift::Overlay, children=fn(n) {
+      sr_acrylic(n, kind=desktop_ui::SurfaceKind::Floating, tint_alpha=0.70)
       n
       .width(view::Live::Is(Some(note_w)))
-      .radius(view::Live::Is(8.0))
-      .ground(view::Live::By(c_s2))
-      .edge(view::Live::By(fn() { (1.0, hair2()) }))
-      .shadow(view::Live::By(fn() { (18.0, 4.0, sheet_shadow()) }))
       .presses(view::Live::By(fn() { saved.get() != "" }))
       .alpha(view::Live::By(fn() { way.shown(n) }))
       .laid_nowhere(view::Live::By(fn() { way.shown(n) <= 0.0 && saved.get() == "" }))
@@ -1183,9 +1133,9 @@ fn size_label(mb : Double) -> String {
 
 fn size_slider(parent : view::View) -> Unit {
   let n = size_choices.length()
-  let knob = 16.0
+  let knob = desktop_tokens::slider_knob_w
   parent.box(fn(r) {
-    r.padding(view::Live::Is((14.0, 12.0, 14.0, 12.0))).gap(view::Live::Is(10.0)) |> ignore
+    r.padding(view::Live::Is((14.0, 12.0, 14.0, 12.0))).gap(view::Live::Is(8.0)) |> ignore
     r.box(fn(l) {
       l.gap(view::Live::Is(1.0)) |> ignore
       words(l, fn() { t("最大文件大小") }, 13.0, ui_text, weight=500) |> ignore
@@ -1201,59 +1151,23 @@ fn size_slider(parent : view::View) -> Unit {
       let w = fn() { room.width() }
       let along = fn() { dmax(1.0, w() - knob) }
       let x_of = fn(i : Int) { knob / 2.0 + along() * i.to_double() / (n - 1).to_double() }
-      headless::slider(held, fn() { t("最大文件大小") }, fn() { export_size.get().to_double() }, min=0.0, max=(n - 1).to_double(), step=1.0, thumb_room=knob, value_text=fn(v) { size_label(size_choices[clamp(v, 0.0, (n - 1).to_double()).to_int()]) }, fn(v) {
+      desktop_ui::Slider(
+        held,
+        value=fn() { export_size.get().to_double() },
+        on_change=fn(v) {
           if export_out.untracked() == "" {
             export_size.set(clamp(v.round(), 0.0, (n - 1).to_double()).to_int())
           }
-        }, fn(s, state) {
-          s.height(view::Live::Is(Some(20.0))).cursor(view::Live::Is(Some(view::Cursor::Arrow))) |> ignore
-          s.box(fn(o) {
-            o.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
-            o.box(fn(tr) {
-              tr
-              .width(view::Live::By(fn() { Some(along()) }))
-              .height(view::Live::Is(Some(4.0)))
-              .radius(view::Live::Is(2.0))
-              .ground(view::Live::By(c_s4))
-              .offset(view::Live::Is((knob / 2.0, 8.0)))
-              |> ignore
-            })
-            |> ignore
-          })
-          |> ignore
-          s.box(fn(o) {
-            o.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
-            o.box(fn(f) {
-              f
-              .width(view::Live::By(fn() { Some(along() * state.part()) }))
-              .height(view::Live::Is(Some(4.0)))
-              .radius(view::Live::Is(2.0))
-              .ground(view::Live::By(ui_text))
-              .offset(view::Live::Is((knob / 2.0, 8.0)))
-              |> ignore
-            })
-            |> ignore
-          })
-          |> ignore
-          s.box(fn(o) {
-            o.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
-            o.box(fn(k) {
-              k
-              .width(view::Live::Is(Some(knob)))
-              .height(view::Live::Is(Some(knob)))
-              .radius(view::Live::Is(knob / 2.0))
-              .ground(view::Live::By(ui_text))
-              .edge(view::Live::By(fn() { if state.focus_shown() { (2.0, ui_subtle()) } else { (0.0, 0L) } }))
-              .offset(view::Live::By(fn() { (along() * state.part(), 2.0) }))
-              |> ignore
-            })
-            |> ignore
-          })
-          |> ignore
-        })
+        },
+        min=0.0,
+        max=(n - 1).to_double(),
+        step=1.0,
+        label=fn() { t("最大文件大小") },
+        disabled=fn() { export_out.get() != "" },
+      )
       |> ignore
       held.box(fn(marks) {
-        marks.height(view::Live::Is(Some(30.0))) |> ignore
+        marks.height(view::Live::Is(Some(26.0))) |> ignore
         for i in 0..<n {
           let idx = i
           marks.box(fn(o) {
@@ -1267,7 +1181,7 @@ fn size_slider(parent : view::View) -> Unit {
               .width(view::Live::Is(Some(60.0)))
               .lies_along(view::Live::Is(view::Lies::Middle))
               .row(view::Live::Is(true))
-              .offset(view::Live::By(fn() { (x_of(idx) - 30.0, 10.0) }))
+              .offset(view::Live::By(fn() { (x_of(idx) - 30.0, 8.0) }))
               |> ignore
               words(lab, fn() { size_label(size_choices[idx]) }, 11.0, fn() { if export_size.get() == idx { ui_text() } else { ui_subtle() } }, weight=500)
               |> ignore
@@ -1281,7 +1195,8 @@ fn size_slider(parent : view::View) -> Unit {
     })
     |> ignore
   })
-  |> ignore}
+  |> ignore
+}
 
 fn clip_time(t : Double) -> Double {
   let mut n = 0.0

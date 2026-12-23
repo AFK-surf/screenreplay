@@ -1,4 +1,6 @@
 import "codec"
+import "desktop_tokens"
+import "desktop_ui"
 import "utf16"
 import "motion"
 import "signals"
@@ -46,61 +48,24 @@ fn volume_control(parent : view::View, stage? : Bool, rate? : () -> Double) -> U
       }
     })
     area.box(fn(clip) {
-      clip.height(view::Live::Is(Some(20.0))).clips(view::Live::Is(true)).width(view::Live::By(fn() { Some(open.shown(clip)) })) |> ignore
+      clip.height(view::Live::Is(Some(24.0))).clips(view::Live::Is(true)).width(view::Live::By(fn() { Some(open.shown(clip)) })) |> ignore
       clip.box(fn(s) {
-        let k = fn() { if muted.get() { 0.0 } else { volume.get() } }
-        s
-        .width(view::Live::Is(Some(80.0)))
-        .height(view::Live::Is(Some(20.0)))
-        .presses(view::Live::Is(true))
-        .cursor(view::Live::Is(Some(view::Cursor::Arrow)))
-        .says(view::Live::By(fn() { Some(view::said(view::Role::Slider, label=t("音量"))) }))
-        .on_drag(fn(d) {
-          if d.kind == view::DragIs::Down {
+        if stage {
+          desktop_tokens::provide_look(s, fn(p) { p.with_dark(true) })
+        }
+        s.width(view::Live::Is(Some(76.0))).padding(view::Live::Is((4.0, 0.0, 4.0, 0.0))) |> ignore
+        desktop_ui::Slider(
+          s,
+          value=fn() { if muted.get() { 0.0 } else { volume.get() } },
+          on_change=fn(v) {
             region_let_go()
-          }
-          set_volume(clamp((d.x - 6.0) / 60.0, 0.0, 1.0), false)
-          volume_drag.set(d.kind == view::DragIs::Down || d.kind == view::DragIs::Moved)
-          if d.kind == view::DragIs::Up || d.kind == view::DragIs::Off {
+            set_volume(clamp(v, 0.0, 1.0), false)
             save_prefs()
-          }
-        }, captures=true)
-        |> ignore
-        s.box(fn(o) {
-          o.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
-          o.box(fn(tr) {
-            tr.width(view::Live::Is(Some(60.0))).height(view::Live::Is(Some(4.0))).radius(view::Live::Is(2.0)).ground(view::Live::By(fn() { if stage { stage_track } else { c_s4() } })).offset(view::Live::Is((6.0, 8.0))) |> ignore
-          })
-          |> ignore
-        })
-        |> ignore
-        s.box(fn(o) {
-          o.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
-          o.box(fn(f) {
-            f
-            .height(view::Live::Is(Some(4.0)))
-            .radius(view::Live::Is(2.0))
-            .ground(view::Live::By(fn() { if stage { stage_text } else { ui_text() } }))
-            .width(view::Live::By(fn() { Some(60.0 * k()) }))
-            .offset(view::Live::Is((6.0, 8.0)))
-            |> ignore
-          })
-          |> ignore
-        })
-        |> ignore
-        s.box(fn(o) {
-          o.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
-          o.box(fn(knob) {
-            knob
-            .width(view::Live::Is(Some(12.0)))
-            .height(view::Live::Is(Some(12.0)))
-            .radius(view::Live::Is(6.0))
-            .ground(view::Live::By(fn() { if stage { stage_text } else { ui_text() } }))
-            .offset(view::Live::By(fn() { (60.0 * k(), 4.0) }))
-            |> ignore
-          })
-          |> ignore
-        })
+          },
+          min=0.0,
+          max=1.0,
+          label=fn() { t("音量") },
+        )
         |> ignore
       })
       |> ignore
@@ -257,40 +222,14 @@ fn recorder_chip(parent : view::View) -> Unit {
     k.pick(fn() { recorder_status().1 }, fn(b, on) {
       b.row(view::Live::Is(true)).gap(view::Live::Is(7.0)).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
       if on {
-        // Gate pulse animation on window focus (bit 0) to avoid background redraw CPU usage; REPLAY_STILL_DOT=1 disables it.
-        let still_dot = ui::env("REPLAY_STILL_DOT") == "1"
-        let out = motion::cubic_bezier(0.2, 0.6, 0.3, 1.0)
         let trouble = fn() { info().buffer_trouble != "" }
         b.box(fn(cell) {
-          cell.width(view::Live::Is(Some(7.0))).height(view::Live::Is(Some(7.0))) |> ignore
-          cell.show(fn() { !trouble() && !motion_off() && !still_dot && (rp_window_state() & 1) != 0 }, fn(ring) {
-            let step : signals::Signal[Int] = signals::signal(48)
-            __mbt_local_recorder_chip_tick_3(ring, step, 0)
-            let at = fn() {
-              let k = step.get()
-              if k >= 48 {
-                -1.0
-              } else {
-                out(k.to_double() / 48.0)
-              }
-            }
-            ring
-            .over(view::Live::Is(true))
-            .width(view::Live::Is(Some(7.0)))
-            .height(view::Live::Is(Some(7.0)))
-            .radius(view::Live::Is(3.5))
-            .ground(view::Live::By(rec_red))
-            .scale(view::Live::By(fn() { let e = at(); if e < 0.0 { 1.0 } else { 1.0 + 2.2 * e } }))
-            .alpha(view::Live::By(fn() { let e = at(); if e < 0.0 { 0.0 } else { 0.55 * (1.0 - e) } }))
-            |> ignore
-          }, at_once=true)
-          |> ignore
+          cell.width(view::Live::Is(Some(8.0))).height(view::Live::Is(Some(8.0))).lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::Middle)) |> ignore
           cell.box(fn(dot) {
             dot
-            .over(view::Live::Is(true))
-            .width(view::Live::Is(Some(7.0)))
-            .height(view::Live::Is(Some(7.0)))
-            .radius(view::Live::Is(3.5))
+            .width(view::Live::Is(Some(8.0)))
+            .height(view::Live::Is(Some(8.0)))
+            .radius(view::Live::Is(4.0))
             .ground(view::Live::By(fn() { if trouble() { warn() } else { rec_red() } }))
             |> ignore
           })
@@ -320,13 +259,8 @@ fn recorder_chip(parent : view::View) -> Unit {
       }
     }, at_once=true)
     k.box(fn(c) {
-      c
-      .width(view::Live::Is(Some(8.0)))
-      .height(view::Live::Is(Some(8.0)))
-      .laid_nowhere(view::Live::By(fn() { recorder_code() == "" }))
-      .picture(view::Live::Is(Some(vector("M1.5 3 4 5.5 6.5 3", 8.0, 8.0, stroke=1.25))))
-      .tint(view::Live::By(ui_subtle))
-      |> ignore
+      c.laid_nowhere(view::Live::By(fn() { recorder_code() == "" })) |> ignore
+      desktop_ui::Glyph(c, name="chevron-down", size=12.0, ink=desktop_ui::Ink::Tertiary) |> ignore
     })
     |> ignore
   })
