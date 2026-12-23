@@ -2,6 +2,7 @@ import "desktop_tokens"
 import "desktop_ui"
 import "icons"
 import "motion"
+import "paint"
 import "pixels"
 import "signals"
 import "view"
@@ -220,6 +221,36 @@ fn icon_turn_button(
   }
   tip(k, match tip_words { Option::Some(f) => f; Option::None => label }, shortcut=shortcut, side=side)
   k
+}
+
+fn sr_acrylic(
+  v : view::View,
+  kind~ : desktop_ui::SurfaceKind = desktop_ui::SurfaceKind::Floating,
+  tint_alpha~ : Double = desktop_tokens::frost_tint_share,
+  blur~ : Double = desktop_tokens::frost_blur,
+  shares~ : Bool = false,
+) -> Unit {
+  let solid_of = fn() { desktop_ui::surface_fill(desktop_tokens::theme(v), kind) | 0xFFL }
+  v
+  .glass(view::Live::By(fn() {
+    if v.glass_solid() {
+      None
+    } else {
+      let solid = solid_of()
+      let th = desktop_tokens::theme(v)
+      Some(paint::Glass::frosted(
+        blur~,
+        tint=desktop_tokens::with_alpha(solid, tint_alpha),
+        solid~,
+        saturation=desktop_tokens::frost_saturation,
+        rim_edge=1.0,
+        rim_lit=if th.dark { 0.14 } else { 0.35 },
+        shares_capture=shares,
+      ))
+    }
+  }))
+  .ground(view::Live::By(fn() { if v.glass_solid() { solid_of() } else { 0L } }))
+  |> ignore
 }
 
 fn capsule(parent : view::View, make : (view::View) -> Unit) -> view::View {

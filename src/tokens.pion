@@ -77,7 +77,7 @@ fn focus_ring() -> Int64 {
   tone(0xFFFFFFB3L, 0x17181BB3L)}
 
 fn scrim_ground() -> Int64 {
-  tone(0x0607089EL, 0x06070861L)}
+  tone(0x06070878L, 0x06070842L)}
 
 fn sheet_shadow() -> Int64 {
   tone(0x0000008CL, 0x00000047L)}

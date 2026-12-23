@@ -597,6 +597,7 @@ fn window_options_layer(root : view::View) -> Unit {
       m.over(view::Live::Is(true)).modal(view::Live::Is(true)).presses(view::Live::Is(true)).on_press(close) |> ignore
       layer_keys(m, ["escape"])
       desktop_ui::Surface(m, kind=desktop_ui::SurfaceKind::Floating, radius=desktop_ui::SurfaceRadius::R(desktop_tokens::r_ml), lift=desktop_ui::SurfaceLift::Overlay, children=fn(card) {
+        sr_acrylic(card, kind=desktop_ui::SurfaceKind::Floating, tint_alpha=0.72)
         card
         .width(view::Live::Is(Some(320.0)))
         .presses(view::Live::Is(true))

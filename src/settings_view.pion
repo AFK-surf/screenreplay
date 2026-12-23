@@ -169,28 +169,41 @@ fn nav_item(parent : view::View, i : Int, icon : () -> String, label : () -> Str
     let on = fn() { settings_page.get() == i }
     let (hand, _) = answer(b)
     let picked = motion::NodeWay::new(if signals::untracked(on) { 1.0 } else { 0.0 })
-    b.reacts(on, fn(v) { picked.go_ms(b, if v { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else { 140.0 }) })
+    b.reacts(on, fn(v) { picked.go_ms(b, if v { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if v { 120.0 } else { 80.0 }) })
     b
     .row(view::Live::Is(true))
     .height(view::Live::Is(Some(32.0)))
-    .padding(view::Live::Is((10.0, 0.0, 10.0, 0.0)))
-    .gap(view::Live::Is(9.0))
-    .radius(view::Live::Is(6.0))
+    .padding(view::Live::Is((8.0, 0.0, 12.0, 0.0)))
+    .gap(view::Live::Is(8.0))
+    .radius(view::Live::Is(8.0))
     .lines_up(view::Live::Is(Some(view::Along::Middle)))
     .cursor(view::Live::Is(Some(view::Cursor::Arrow)))
     .edge(view::Live::By(fn() { if b.focus_shown() { (1.5, focus_ring()) } else { (0.0, 0L) } }))
     .ground(view::Live::By(fn() { mix(mix(clear(press_ground()), press_ground(), hand.shown(b)), c_s2(), picked.shown(b)) }))
     |> ignore
     let glyph_ink = fn() { if on() { ui_text() } else { ui_muted() } }
-    if i == 3 {
-      desktop_ui::IconTurnGlyph(b, turn=desktop_ui::IconTurn::SunMoon(is_dark), size=16.0, ink_by=glyph_ink) |> ignore
-    } else {
-      desktop_ui::AnimatedGlyph(b, name=sr_icon_name(signals::untracked(icon)), size=16.0, act=on, brisk=true, place=true, ink_by=glyph_ink) |> ignore
-    }
+    b.box(fn(slot) {
+      desktop_tokens::provide_look(slot, fn(p) {
+        desktop_tokens::SuitePreset::{
+          ..p,
+          icon_variant: desktop_tokens::IconVariant::{
+            ..p.icon_variant,
+            fill: if on() { desktop_tokens::IconFill::Filled } else { desktop_tokens::IconFill::Outlined },
+          },
+        }
+      })
+      if i == 3 {
+        desktop_ui::IconTurnGlyph(slot, turn=desktop_ui::IconTurn::SunMoon(is_dark), size=16.0, ink_by=glyph_ink) |> ignore
+      } else {
+        desktop_ui::AnimatedGlyph(slot, name=sr_icon_name(signals::untracked(icon)), size=16.0, act=on, brisk=true, place=true, ink_by=glyph_ink) |> ignore
+      }
+    })
+    |> ignore
     b.box(fn(w) {
       w
       .words(view::Live::By(label), look={ ..view::words_plain, size: 13.0, line: 18.0, wrap: false })
       .words_look(view::Live::By(fn() { { ..view::words_plain, size: 13.0, line: 18.0, wrap: false, weight: if on() { 500 } else { 400 } } }))
+      .words_trim(view::Live::Is(true))
       .ink(view::Live::By(fn() { if on() { ui_text() } else { ui_muted() } }))
       |> ignore
     })
@@ -216,7 +229,7 @@ fn settings_dialog(root : view::View) -> Unit {
   sheet(root, fn() { settings_open.get() }, close, 760.0, h=560.0, bare=true, keys=["escape", "settings"], fn(card) {
     card.row(view::Live::Is(true)) |> ignore
     card.box(fn(nav) {
-      nav.width(view::Live::Is(Some(176.0))).ground(view::Live::By(c_bg)).padding(view::Live::Is((10.0, 0.0, 10.0, 16.0))).gap(view::Live::Is(2.0)) |> ignore
+      nav.width(view::Live::Is(Some(176.0))).ground(view::Live::By(fn() { tone(0x00000038L, 0x0000000CL) })).padding(view::Live::Is((10.0, 0.0, 10.0, 16.0))).gap(view::Live::Is(2.0)) |> ignore
       nav.box(fn(h) {
         h.row(view::Live::Is(true)).height(view::Live::Is(Some(48.0))).padding(view::Live::Is((10.0, 0.0, 0.0, 0.0))).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
         words(h, fn() { t("设置") }, 15.0, ui_text, weight=600) |> ignore
@@ -232,6 +245,7 @@ fn settings_dialog(root : view::View) -> Unit {
       nav_item(nav, 5, fn() { "info" }, fn() { t("关于") })
     })
     |> ignore
+    card.box(fn(div) { div.width(view::Live::Is(Some(1.0))).ground(view::Live::By(hair)) |> ignore }) |> ignore
     card.box(fn(right) {
       right.grow(view::Live::Is(1.0)).basis(view::Live::Is(Some(0.0))).min_width(view::Live::Is(Some(0.0))) |> ignore
       right.box(fn(head) {

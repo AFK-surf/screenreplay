@@ -370,6 +370,7 @@ fn apps_layer(root : view::View) -> Unit {
       })
       |> ignore
       desktop_ui::Surface(m, kind=desktop_ui::SurfaceKind::Floating, radius=desktop_ui::SurfaceRadius::R(desktop_tokens::r_ml), lift=desktop_ui::SurfaceLift::Overlay, children=fn(panel) {
+        sr_acrylic(panel, kind=desktop_ui::SurfaceKind::Floating, tint_alpha=0.72)
         let open = motion::NodeWay::new(0.0)
         open.go_ms(panel, 1.0, if motion_off_now() { 1.0 } else { 120.0 })
         panel

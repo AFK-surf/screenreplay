@@ -329,9 +329,10 @@ fn told_layer(parent : view::View) -> Unit {
     let way = motion::NodeWay::new(0.0)
     let kept = signals::ref_new("")
     o.reacts(fn() { told.get().0 != "" }, fn(on) {
-      way.go_ms(o, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 120.0 } else { 200.0 })
+      way.go_ms(o, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 120.0 } else { 85.0 })
     })
     desktop_ui::Surface(o, kind=desktop_ui::SurfaceKind::Floating, radius=desktop_ui::SurfaceRadius::Capsule, lift=desktop_ui::SurfaceLift::Overlay, children=fn(c) {
+      sr_acrylic(c, kind=desktop_ui::SurfaceKind::Floating, tint_alpha=0.70)
       c
       .row(view::Live::Is(true))
       .gap(view::Live::Is(8.0))

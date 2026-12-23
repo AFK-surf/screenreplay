@@ -720,7 +720,7 @@ fn sheet(root : view::View, open : () -> Bool, close : () -> Unit, w : Double, b
     layer.over(view::Live::Is(true)).over_all(view::Live::Is(true)) |> ignore
     let way = motion::NodeWay::new(0.0)
     layer.reacts(open, fn(on) {
-      way.go_ms(layer, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 140.0 } else { 120.0 })
+      way.go_ms(layer, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 130.0 } else { 85.0 })
     })
     layer.show(fn() { open() || way.shown(layer) > 0.0 }, fn(s) {
       s
@@ -734,6 +734,7 @@ fn sheet(root : view::View, open : () -> Bool, close : () -> Unit, w : Double, b
       |> ignore
       layer_keys(s, keys)
       desktop_ui::Surface(s, kind=desktop_ui::SurfaceKind::Dialog, radius=desktop_ui::SurfaceRadius::R(desktop_tokens::r_l), lift=desktop_ui::SurfaceLift::Overlay, clips=bare, children=fn(card) {
+        sr_acrylic(card, kind=desktop_ui::SurfaceKind::Dialog, tint_alpha=0.74)
         card
         .width(view::Live::Is(Some(w)))
         .padding(view::Live::Is(if bare { (0.0, 0.0, 0.0, 0.0) } else { (24.0, 20.0, 24.0, 20.0) }))
@@ -1094,6 +1095,7 @@ fn saved_note(parent : view::View) -> Unit {
       way.go_ms(o, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 180.0 } else { 140.0 })
     })
     desktop_ui::Surface(o, kind=desktop_ui::SurfaceKind::Floating, radius=desktop_ui::SurfaceRadius::R(desktop_tokens::r_m), lift=desktop_ui::SurfaceLift::Overlay, children=fn(n) {
+      sr_acrylic(n, kind=desktop_ui::SurfaceKind::Floating, tint_alpha=0.70)
       n
       .width(view::Live::Is(Some(note_w)))
       .presses(view::Live::By(fn() { saved.get() != "" }))
