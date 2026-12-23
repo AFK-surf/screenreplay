@@ -441,3 +441,41 @@ test "frames: mutated streams succeed exactly when decode does" {
   }
   encoder_expect(counts[0] > 300 && counts[1] > 300, "both outcomes covered")
 }
+
+test "frames: opaque, transparent and interlaced pixels across all disposals" {
+  let buf : Array[Int] = [71, 73, 70, 56, 57, 97]
+  push_u16_le(buf, 2)
+  push_u16_le(buf, 2)
+  for value in [0x80, 0, 0, 11, 22, 33, 44, 55, 66] { buf.push(value) }
+  push_gce(buf, 0, false, false, 0, 0)
+  push_image(buf, 0, 0, 2, 2, false, [], 2, 3, [0, 0, 0, 0])
+  push_gce(buf, 1, false, false, 0, 0)
+  push_image(buf, 1, 0, 1, 1, false, [], 2, 3, [1])
+  push_gce(buf, 2, true, false, 0, 0)
+  push_image(buf, 0, 0, 1, 2, true, [], 2, 3, [0, 1])
+  push_gce(buf, 3, false, false, 0, 0)
+  push_image(buf, 0, 0, 2, 1, false, [], 2, 3, [1, 0])
+  push_image(buf, 0, 1, 1, 1, false, [], 2, 3, [0])
+  buf.push(0x3b)
+  let data = gif_bytes_from_ints(buf)
+  let whole = frames_ok(decode(data))
+  let decoder = GifFrameDecoder::new(frames_ok(scan_frames(data.to_imm())))
+  let rgba = Bytes::new(decoder.frame_bytes())
+  let expected = [
+    [0, 0, 0, 0], [0, 1, 0, 0], [0, 1, 1, 0], [1, 0, -1, 0], [-1, 1, 0, 0],
+  ]
+  let colors = [[11, 22, 33, 255], [44, 55, 66, 255], [0, 0, 0, 0]]
+  for k in 0..<expected.length() {
+    frame_ok(decoder.decode_frame_into(k, rgba))
+    if whole.frames[k].rgba != rgba { panic("composited frame mismatch") }
+    for pixel in 0..<4 {
+      let index = expected[k][pixel]
+      let color = colors[if index < 0 { 2 } else { index }]
+      for channel in 0..<4 {
+        if rgba[pixel * 4 + channel].to_int() != color[channel] {
+          panic("unexpected RGBA after disposal")
+        }
+      }
+    }
+  }
+}

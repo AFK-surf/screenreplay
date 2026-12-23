@@ -1,39 +1,24 @@
-name: GIF seek benchmark (temporary)
+name: GIF v0.3.4 seek benchmark (temporary)
 on:
   push:
-    branches: [bench/gif-seek-windows]
+    branches: [bench/gif-seek-v034]
 permissions:
   contents: read
+env:
+  PION_SHA: f2fbd39e471a2742c4a57676f49ee9705da0b9f7
 jobs:
-  bench:
+  windows:
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 9
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {gif: 'game4 gamelong', n: 0, plans: 'cold_end'}
-          - {gif: 'game4 gamelong', n: 1, plans: 'cold_end'}
-          - {gif: 'game4 gamelong', n: 2, plans: 'cold_end'}
-          - {gif: 'game4 gamelong', n: 3, plans: 'cold_end'}
-          - {gif: 'game4 gamelong', n: 4, plans: 'cold_end'}
-          - {gif: 'game4 gamelong', n: 5, plans: 'cold_end'}
+        sample: [0, 1, 2, 3, 4, 5]
     env:
-      PLANS: ${{ matrix.plans }}
-      # a: Pion ad7ef8e3 + gif 0.3.1, b: Pion f2fbd39e + gif 0.3.1, new: Pion f2fbd39e + gif 0.3.3
       ARMS: old new
     steps:
       - uses: actions/checkout@v4
-      - id: a
-        uses: AFK-surf/pion/.github/actions/setup-pion@f2fbd39e471a2742c4a57676f49ee9705da0b9f7
-        with:
-          mode: fetch
-          pion-rev: ad7ef8e33706a26537716b6cec6e76bf8cbf8cf0
-          toolchain-sha256: |
-            windows-x86_64 a3ba0550d8c889ab3e75bbc843c5a52ddf67e6aa9eaafed24517156e37d98f2c
-          self-test: version
-          add-to-path: false
-      - id: b
+      - id: pion
         uses: AFK-surf/pion/.github/actions/setup-pion@f2fbd39e471a2742c4a57676f49ee9705da0b9f7
         with:
           mode: fetch
@@ -44,19 +29,62 @@ jobs:
           add-to-path: false
       - shell: pwsh
         run: |
-          $env:PIONC_A = '${{ steps.a.outputs.pionc }}'
-          $env:PIONC_B = '${{ steps.b.outputs.pionc }}'
-          & $env:PIONC_A --version; & $env:PIONC_B --version
+          $env:PIONC_B = '${{ steps.pion.outputs.pionc }}'
+          & $env:PIONC_B --version
           cmd /c run.cmd
           if ($LASTEXITCODE) { exit 1 }
       - shell: pwsh
         run: |
+          New-Item -ItemType Directory up | Out-Null
+          (Get-CimInstance Win32_Processor).Name | Tee-Object up/cpu.txt
           python repeat.py gifs/game.gif 4 gifs/game4.gif
-          python repeat.py gifs/game.gif 10 gifs/gamelong.gif
-          python repeat.py gifs/game.gif 20 gifs/huge.gif
-          (Get-CimInstance Win32_Processor).Name | Tee-Object cpu.txt
-          python drive.py out.json 9 gifs/game4.gif gifs/gamelong.gif gifs/desktop.gif
           if ($LASTEXITCODE) { exit 1 }
-          mkdir up -Force | Out-Null; Copy-Item out.json,cpu.txt up
+          python repeat.py gifs/game.gif 10 gifs/gamelong.gif
+          if ($LASTEXITCODE) { exit 1 }
+          python repeat.py gifs/game.gif 20 gifs/huge.gif
+          if ($LASTEXITCODE) { exit 1 }
+          $env:PLANS = 'cold_end'
+          python drive.py up/out.json 9 gifs/game4.gif gifs/gamelong.gif gifs/desktop.gif gifs/huge.gif
+          if ($LASTEXITCODE) { exit 1 }
+          $env:PLANS = 'play'
+          python drive.py up/pixels.json 1 gifs/gamelong.gif
+          if ($LASTEXITCODE) { exit 1 }
+          python check.py up/out.json up/pixels.json old new | Tee-Object up/check.txt
+          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v4
-        with: {name: "cold-${{ strategy.job-index }}", path: up, retention-days: 1}
+        if: always()
+        with:
+          name: windows-${{ matrix.sample }}
+          path: up
+          retention-days: 14
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 9
+    env:
+      ARMS: baseline new
+    steps:
+      - uses: actions/checkout@v4
+      - uses: AFK-surf/pion/.github/actions/setup-pion@f2fbd39e471a2742c4a57676f49ee9705da0b9f7
+        with:
+          mode: fetch
+          pion-rev: f2fbd39e471a2742c4a57676f49ee9705da0b9f7
+          toolchain-sha256: |
+            darwin-arm64 80e9bdcf71ca01836e2c4e5d5112f08e7e274fe8a7ccd44f6d947fd18010c675
+          self-test: version
+      - shell: bash
+        run: |
+          mkdir bin up
+          sysctl -n machdep.cpu.brand_string | tee up/cpu.txt
+          pionc build --release -o bin/baseline baseline
+          pionc build --release -o bin/new new
+          python3 repeat.py gifs/game.gif 4 gifs/game4.gif
+          python3 repeat.py gifs/game.gif 10 gifs/gamelong.gif
+          PLANS=cold_end python3 drive.py up/out.json 9 gifs/game4.gif gifs/gamelong.gif gifs/desktop.gif
+          PLANS=play python3 drive.py up/pixels.json 1 gifs/gamelong.gif
+          python3 check.py up/out.json up/pixels.json baseline new | tee up/check.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos
+          path: up
+          retention-days: 14

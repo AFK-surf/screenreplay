@@ -1,0 +1,66 @@
+///|
+fn composite_test_palette() -> Bytes {
+  let pal = Bytes::new(1024)
+  fill_palette_1024(pal, gif_bytes_from_ints([11, 22, 33, 44, 55, 66]), 0, 2)
+  pal
+}
+
+test "composite: opaque canvas preserves RGBA order and fills missing slots" {
+  let canvas = Bytes::new(16)
+  composite_frame(canvas, 4, 1, gif_bytes_from_ints([0, 1, 2, 255]), 0, 0, 4, 1, false, composite_test_palette(), false, 0)
+  if canvas != gif_bytes_from_ints([11, 22, 33, 255, 44, 55, 66, 255, 0, 0, 0, 255, 0, 0, 0, 255]) {
+    panic("opaque canvas RGBA")
+  }
+}
+
+test "composite: clipped rows keep their source stride" {
+  let pal = composite_test_palette()
+  let indices = gif_bytes_from_ints([1, 0, 255, 0, 1, 255, 255, 255, 255])
+  let canvas = Bytes::new(3 * 3 * 4)
+  composite_frame(canvas, 3, 3, indices, 1, 1, 3, 3, false, pal, false, 0)
+  let expected = gif_bytes_from_ints([
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 44, 55, 66, 255, 11, 22, 33, 255,
+    0, 0, 0, 0, 11, 22, 33, 255, 44, 55, 66, 255,
+  ])
+  if canvas != expected { panic("clipped rectangle RGBA") }
+  composite_frame(canvas, 3, 3, indices, 3, 0, 1, 1, false, pal, false, 0)
+  composite_frame(canvas, 3, 3, indices, 0, 3, 1, 1, false, pal, false, 0)
+  if canvas != expected { panic("off-canvas rectangles changed canvas") }
+}
+
+test "composite: narrow spans and extreme frame dimensions" {
+  let pal = composite_test_palette()
+  let indices = gif_bytes_from_ints([1, 0, 1])
+  let expected = gif_bytes_from_ints([44, 55, 66, 255, 11, 22, 33, 255, 44, 55, 66, 255])
+  let column = Bytes::new(12)
+  composite_frame(column, 1, 3, indices, 0, 0, 1, 4, false, pal, false, 0)
+  if column != expected { panic("one-pixel column") }
+  let row = Bytes::new(12)
+  composite_frame(row, 3, 1, indices, 0, 0, 4, 1, false, pal, false, 0)
+  if row != expected { panic("one-pixel row") }
+  let pixel = Bytes::new(8)
+  composite_frame(pixel, 2, 1, indices, 1, 0, 2147483647, 2147483647, false, pal, false, 0)
+  if pixel != gif_bytes_from_ints([0, 0, 0, 0, 44, 55, 66, 255]) { panic("clipped single pixel") }
+  let bottom = Bytes::new(8)
+  composite_frame(bottom, 1, 2, indices, 0, 1, 2147483647, 2147483647, false, pal, false, 0)
+  if bottom != pixel { panic("clipped bottom pixel") }
+}
+
+test "composite: invalid geometry and short buffers leave canvas untouched" {
+  let canvas = Bytes::new(16)
+  let short = Bytes::new(7)
+  let pal = composite_test_palette()
+  let indices = gif_bytes_from_ints([1, 1, 1, 1])
+  composite_frame(canvas, 2, 2, indices, -1, 0, 2, 2, false, pal, false, 0)
+  composite_frame(canvas, 2, 2, indices, 0, -1, 2, 2, false, pal, false, 0)
+  composite_frame(canvas, 2, 2, indices, 0, 0, 0, 2, false, pal, false, 0)
+  composite_frame(canvas, 2, 0, indices, 0, 0, 2, 2, false, pal, false, 0)
+  composite_frame(canvas, 2, 2, indices, 0, 0, 2, 2, false, Bytes::new(1023), false, 0)
+  composite_frame(canvas, 2, 2, Bytes::new(3), 0, 0, 2, 2, false, pal, false, 0)
+  composite_frame(canvas, 2, 2, indices, 1, 0, 4, 2, false, pal, false, 0)
+  composite_frame(short, 2, 2, indices, 0, 0, 2, 2, false, pal, false, 0)
+  composite_frame(short, 2, 2, indices, 1, 0, 1, 1, false, pal, false, 0)
+  composite_frame(short, 2147483647, 2147483647, indices, 0, 2147483646, 1, 1, false, pal, false, 0)
+  if canvas != Bytes::new(16) || short != Bytes::new(7) { panic("partial write for invalid input") }
+}

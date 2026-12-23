@@ -189,6 +189,23 @@ fn composite_opaque_span(
   }
 }
 
+///| Copy one clipped span, keeping the target pixel wherever the index equals `trans`.
+fn composite_transparent_span(
+  target : Ptr, indices : Ptr, palette : Ptr, src_start : Int64, dst_start : Int64, count : Int64, trans : Int,
+) -> Unit {
+  let mut si = src_start
+  let mut di = dst_start
+  let end = src_start + count
+  while si < end {
+    let index = ptr_read_u8(indices, si).to_int()
+    if index != trans {
+      ptr_write_i32(target, di, ptr_read_i32(palette, index.to_int64() * 4L))
+    }
+    si = si + 1L
+    di = di + 4L
+  }
+}
+
 ///| Composite a single non-interlaced or interlaced frame onto `canvas` (RGBA8888, size `cw * ch * 4`).
 ///| The caller grants exclusive write access to `canvas` for this call,
 ///| with no overlap with `idx_buf` or `pal`.
@@ -233,18 +250,28 @@ fn composite_frame(
     if src_end > index_len || dst_end_pixels > canvas_len / 4L { return }
   }
 
-  if !interlaced && !has_trans {
+  if !interlaced {
     let target = bytes_data_ptr(canvas)
     let indices = bytes_data_ptr(idx_buf)
     let palette = bytes_data_ptr(pal)
     if full_canvas {
-      composite_opaque_span(target, indices, palette, 0L, 0L, cw.to_int64() * ch.to_int64())
+      let total = cw.to_int64() * ch.to_int64()
+      if has_trans {
+        composite_transparent_span(target, indices, palette, 0L, 0L, total, trans_idx)
+      } else {
+        composite_opaque_span(target, indices, palette, 0L, 0L, total)
+      }
     } else {
+      let count = vis_w.to_int64()
       let mut row = 0
       while row < vis_h {
         let src_start = row.to_int64() * fw.to_int64()
         let dst_start = ((top + row).to_int64() * cw.to_int64() + left.to_int64()) * 4L
-        composite_opaque_span(target, indices, palette, src_start, dst_start, vis_w.to_int64())
+        if has_trans {
+          composite_transparent_span(target, indices, palette, src_start, dst_start, count, trans_idx)
+        } else {
+          composite_opaque_span(target, indices, palette, src_start, dst_start, count)
+        }
         row = row + 1
       }
     }
@@ -253,72 +280,11 @@ fn composite_frame(
     return
   }
 
-  let mut dst = canvas
-  let opaque = (255).to_byte()
-  if !interlaced {
-    let trans_b = trans_idx.to_byte()
-    let lim4 = vis_w - 4
-    let mut fy = 0
-    while fy < vis_h {
-      let s_row = fy * fw
-      let mut di = ((top + fy) * cw + left) * 4
-      let mut fx = 0
-      while fx <= lim4 {
-        let c0 = idx_buf[s_row + fx]
-        if c0 != trans_b {
-          let p = c0.to_int() << 2
-          dst[di] = pal[p]
-          dst[di + 1] = pal[p + 1]
-          dst[di + 2] = pal[p + 2]
-          dst[di + 3] = opaque
-        }
-        let c1 = idx_buf[s_row + fx + 1]
-        if c1 != trans_b {
-          let p = c1.to_int() << 2
-          dst[di + 4] = pal[p]
-          dst[di + 5] = pal[p + 1]
-          dst[di + 6] = pal[p + 2]
-          dst[di + 7] = opaque
-        }
-        let c2 = idx_buf[s_row + fx + 2]
-        if c2 != trans_b {
-          let p = c2.to_int() << 2
-          dst[di + 8] = pal[p]
-          dst[di + 9] = pal[p + 1]
-          dst[di + 10] = pal[p + 2]
-          dst[di + 11] = opaque
-        }
-        let c3 = idx_buf[s_row + fx + 3]
-        if c3 != trans_b {
-          let p = c3.to_int() << 2
-          dst[di + 12] = pal[p]
-          dst[di + 13] = pal[p + 1]
-          dst[di + 14] = pal[p + 2]
-          dst[di + 15] = opaque
-        }
-        fx = fx + 4
-        di = di + 16
-      }
-      while fx < vis_w {
-        let cb = idx_buf[s_row + fx]
-        if cb != trans_b {
-          let p = cb.to_int() << 2
-          dst[di] = pal[p]
-          dst[di + 1] = pal[p + 1]
-          dst[di + 2] = pal[p + 2]
-          dst[di + 3] = opaque
-        }
-        fx = fx + 1
-        di = di + 4
-      }
-      fy = fy + 1
-    }
-    return
-  }
-
   // Later interlace passes can read rows past the clipped source rectangle.
   if fw.to_int64() * fh.to_int64() > index_len { return }
   // Interlaced 4-pass compositing directly onto canvas
+  let mut dst = canvas
+  let opaque = (255).to_byte()
   let starts = [0, 4, 2, 1]
   let steps = [8, 8, 4, 2]
   let trans_b = trans_idx.to_byte()

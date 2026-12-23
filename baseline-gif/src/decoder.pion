@@ -174,8 +174,26 @@ fn deinterlace_indices(src : Bytes, w : Int, h : Int) -> Bytes {
   dst
 }
 
+///| Copy one clipped opaque span. The palette includes the alpha byte.
+fn composite_opaque_span(
+  target : Ptr, indices : Ptr, palette : Ptr, src_start : Int64, dst_start : Int64, count : Int64,
+) -> Unit {
+  let mut si = src_start
+  let mut di = dst_start
+  let end = src_start + count
+  while si < end {
+    let slot = ptr_read_u8(indices, si).to_int64() * 4L
+    ptr_write_i32(target, di, ptr_read_i32(palette, slot))
+    si = si + 1L
+    di = di + 4L
+  }
+}
+
 ///| Composite a single non-interlaced or interlaced frame onto `canvas` (RGBA8888, size `cw * ch * 4`).
-///| `pal` is a 1024-byte 4-byte-aligned RGBA palette (`idx << 2`).
+///| The caller grants exclusive write access to `canvas` for this call,
+///| with no overlap with `idx_buf` or `pal`.
+///| `fill_palette_1024` gives all 256 aligned RGBA slots alpha 255, including
+///| the opaque black slots beyond the GIF color table.
 fn composite_frame(
   canvas : Bytes,
   cw : Int,
@@ -190,164 +208,116 @@ fn composite_frame(
   has_trans : Bool,
   trans_idx : Int,
 ) -> Unit {
-  let mut dst = canvas
-  let x1_raw = left + fw
-  let y1_raw = top + fh
-  let x_end = if x1_raw < cw { x1_raw } else { cw }
-  let y_end = if y1_raw < ch { y1_raw } else { ch }
-  if left >= cw || top >= ch || x_end <= left || y_end <= top {
+  if left < 0 || top < 0 || fw <= 0 || fh <= 0 || cw <= 0 || ch <= 0 ||
+  left >= cw || top >= ch || pal.length() < 1024 {
     return
   }
+  let x1_raw = left.to_int64() + fw.to_int64()
+  let y1_raw = top.to_int64() + fh.to_int64()
+  let x_end = if x1_raw < cw.to_int64() { x1_raw.to_int() } else { cw }
+  let y_end = if y1_raw < ch.to_int64() { y1_raw.to_int() } else { ch }
   let vis_w = x_end - left
-  let opaque = (255).to_byte()
+  let vis_h = y_end - top
+  let full_canvas = left == 0 && top == 0 && fw == cw && fh == ch
+  let canvas_len = canvas.length().to_int64()
+  let index_len = idx_buf.length().to_int64()
 
-  if !interlaced {
-    // Fast path: full-canvas opaque frame (4x unrolled, shift-by-2 palette lookup)
-    if !has_trans && left == 0 && top == 0 && fw == cw && fh == ch {
-      let total = cw * ch
-      let lim4 = total - 4
-      let mut i = 0
-      let mut di = 0
-      while i <= lim4 {
-        let p0 = idx_buf[i].to_int() << 2
-        let p1 = idx_buf[i + 1].to_int() << 2
-        let p2 = idx_buf[i + 2].to_int() << 2
-        let p3 = idx_buf[i + 3].to_int() << 2
-        dst[di] = pal[p0]
-        dst[di + 1] = pal[p0 + 1]
-        dst[di + 2] = pal[p0 + 2]
-        dst[di + 3] = opaque
-        dst[di + 4] = pal[p1]
-        dst[di + 5] = pal[p1 + 1]
-        dst[di + 6] = pal[p1 + 2]
-        dst[di + 7] = opaque
-        dst[di + 8] = pal[p2]
-        dst[di + 9] = pal[p2 + 1]
-        dst[di + 10] = pal[p2 + 2]
-        dst[di + 11] = opaque
-        dst[di + 12] = pal[p3]
-        dst[di + 13] = pal[p3 + 1]
-        dst[di + 14] = pal[p3 + 2]
-        dst[di + 15] = opaque
-        i = i + 4
-        di = di + 16
+  if full_canvas {
+    let total = cw.to_int64() * ch.to_int64()
+    // The index bound also makes total * 4 safe in Int64.
+    if total > index_len || total * 4L > canvas_len { return }
+  } else {
+    let src_end = (vis_h - 1).to_int64() * fw.to_int64() + vis_w.to_int64()
+    let dst_end_pixels = (y_end - 1).to_int64() * cw.to_int64() + x_end.to_int64()
+    // Compare in pixels so multiplication by four cannot overflow Int64.
+    if src_end > index_len || dst_end_pixels > canvas_len / 4L { return }
+  }
+
+  if !interlaced && !has_trans {
+    let target = bytes_data_ptr(canvas)
+    let indices = bytes_data_ptr(idx_buf)
+    let palette = bytes_data_ptr(pal)
+    if full_canvas {
+      composite_opaque_span(target, indices, palette, 0L, 0L, cw.to_int64() * ch.to_int64())
+    } else {
+      let mut row = 0
+      while row < vis_h {
+        let src_start = row.to_int64() * fw.to_int64()
+        let dst_start = ((top + row).to_int64() * cw.to_int64() + left.to_int64()) * 4L
+        composite_opaque_span(target, indices, palette, src_start, dst_start, vis_w.to_int64())
+        row = row + 1
       }
-      while i < total {
-        let p = idx_buf[i].to_int() << 2
-        dst[di] = pal[p]
-        dst[di + 1] = pal[p + 1]
-        dst[di + 2] = pal[p + 2]
-        dst[di + 3] = opaque
-        i = i + 1
-        di = di + 4
-      }
-      return
     }
-    let vis_h = y_end - top
-    if !has_trans {
-      let mut fy = 0
-      while fy < vis_h {
-        let s_row = fy * fw
-        let mut di = ((top + fy) * cw + left) * 4
-        let lim4 = vis_w - 4
-        let mut fx = 0
-        while fx <= lim4 {
-          let p0 = idx_buf[s_row + fx].to_int() << 2
-          let p1 = idx_buf[s_row + fx + 1].to_int() << 2
-          let p2 = idx_buf[s_row + fx + 2].to_int() << 2
-          let p3 = idx_buf[s_row + fx + 3].to_int() << 2
-          dst[di] = pal[p0]
-          dst[di + 1] = pal[p0 + 1]
-          dst[di + 2] = pal[p0 + 2]
-          dst[di + 3] = opaque
-          dst[di + 4] = pal[p1]
-          dst[di + 5] = pal[p1 + 1]
-          dst[di + 6] = pal[p1 + 2]
-          dst[di + 7] = opaque
-          dst[di + 8] = pal[p2]
-          dst[di + 9] = pal[p2 + 1]
-          dst[di + 10] = pal[p2 + 2]
-          dst[di + 11] = opaque
-          dst[di + 12] = pal[p3]
-          dst[di + 13] = pal[p3 + 1]
-          dst[di + 14] = pal[p3 + 2]
-          dst[di + 15] = opaque
-          fx = fx + 4
-          di = di + 16
-        }
-        while fx < vis_w {
-          let p = idx_buf[s_row + fx].to_int() << 2
+    // Keep the owners live through the final raw pointer access.
+    let _ = canvas.length() | idx_buf.length() | pal.length()
+    return
+  }
+
+  let mut dst = canvas
+  let opaque = (255).to_byte()
+  if !interlaced {
+    let trans_b = trans_idx.to_byte()
+    let lim4 = vis_w - 4
+    let mut fy = 0
+    while fy < vis_h {
+      let s_row = fy * fw
+      let mut di = ((top + fy) * cw + left) * 4
+      let mut fx = 0
+      while fx <= lim4 {
+        let c0 = idx_buf[s_row + fx]
+        if c0 != trans_b {
+          let p = c0.to_int() << 2
           dst[di] = pal[p]
           dst[di + 1] = pal[p + 1]
           dst[di + 2] = pal[p + 2]
           dst[di + 3] = opaque
-          fx = fx + 1
-          di = di + 4
         }
-        fy = fy + 1
+        let c1 = idx_buf[s_row + fx + 1]
+        if c1 != trans_b {
+          let p = c1.to_int() << 2
+          dst[di + 4] = pal[p]
+          dst[di + 5] = pal[p + 1]
+          dst[di + 6] = pal[p + 2]
+          dst[di + 7] = opaque
+        }
+        let c2 = idx_buf[s_row + fx + 2]
+        if c2 != trans_b {
+          let p = c2.to_int() << 2
+          dst[di + 8] = pal[p]
+          dst[di + 9] = pal[p + 1]
+          dst[di + 10] = pal[p + 2]
+          dst[di + 11] = opaque
+        }
+        let c3 = idx_buf[s_row + fx + 3]
+        if c3 != trans_b {
+          let p = c3.to_int() << 2
+          dst[di + 12] = pal[p]
+          dst[di + 13] = pal[p + 1]
+          dst[di + 14] = pal[p + 2]
+          dst[di + 15] = opaque
+        }
+        fx = fx + 4
+        di = di + 16
       }
-    } else {
-      let trans_b = trans_idx.to_byte()
-      let lim4 = vis_w - 4
-      let mut fy = 0
-      while fy < vis_h {
-        let s_row = fy * fw
-        let mut di = ((top + fy) * cw + left) * 4
-        let mut fx = 0
-        while fx <= lim4 {
-          let c0 = idx_buf[s_row + fx]
-          if c0 != trans_b {
-            let p = c0.to_int() << 2
-            dst[di] = pal[p]
-            dst[di + 1] = pal[p + 1]
-            dst[di + 2] = pal[p + 2]
-            dst[di + 3] = opaque
-          }
-          let c1 = idx_buf[s_row + fx + 1]
-          if c1 != trans_b {
-            let p = c1.to_int() << 2
-            dst[di + 4] = pal[p]
-            dst[di + 5] = pal[p + 1]
-            dst[di + 6] = pal[p + 2]
-            dst[di + 7] = opaque
-          }
-          let c2 = idx_buf[s_row + fx + 2]
-          if c2 != trans_b {
-            let p = c2.to_int() << 2
-            dst[di + 8] = pal[p]
-            dst[di + 9] = pal[p + 1]
-            dst[di + 10] = pal[p + 2]
-            dst[di + 11] = opaque
-          }
-          let c3 = idx_buf[s_row + fx + 3]
-          if c3 != trans_b {
-            let p = c3.to_int() << 2
-            dst[di + 12] = pal[p]
-            dst[di + 13] = pal[p + 1]
-            dst[di + 14] = pal[p + 2]
-            dst[di + 15] = opaque
-          }
-          fx = fx + 4
-          di = di + 16
+      while fx < vis_w {
+        let cb = idx_buf[s_row + fx]
+        if cb != trans_b {
+          let p = cb.to_int() << 2
+          dst[di] = pal[p]
+          dst[di + 1] = pal[p + 1]
+          dst[di + 2] = pal[p + 2]
+          dst[di + 3] = opaque
         }
-        while fx < vis_w {
-          let cb = idx_buf[s_row + fx]
-          if cb != trans_b {
-            let p = cb.to_int() << 2
-            dst[di] = pal[p]
-            dst[di + 1] = pal[p + 1]
-            dst[di + 2] = pal[p + 2]
-            dst[di + 3] = opaque
-          }
-          fx = fx + 1
-          di = di + 4
-        }
-        fy = fy + 1
+        fx = fx + 1
+        di = di + 4
       }
+      fy = fy + 1
     }
     return
   }
 
+  // Later interlace passes can read rows past the clipped source rectangle.
+  if fw.to_int64() * fh.to_int64() > index_len { return }
   // Interlaced 4-pass compositing directly onto canvas
   let starts = [0, 4, 2, 1]
   let steps = [8, 8, 4, 2]
@@ -355,11 +325,11 @@ fn composite_frame(
   let mut src_row = 0
   let mut pass = 0
   while pass < 4 {
-    let mut fy = starts[pass]
-    let step = steps[pass]
-    while fy < fh {
-      let cy = top + fy
-      if cy < y_end {
+    let mut fy = starts[pass].to_int64()
+    let step = steps[pass].to_int64()
+    while fy < fh.to_int64() {
+      if fy < vis_h.to_int64() {
+        let cy = top + fy.to_int()
         let s_row = src_row * fw
         let mut di = (cy * cw + left) * 4
         if !has_trans {

@@ -1,0 +1,93 @@
+///| A prefix of a de Bruijn sequence of order 2 has no repeated adjacent pair,
+///| so the LZW encoder must emit literal codes, even across a dictionary reset.
+fn unique_pairs(alphabet : Int, count : Int) -> ImmBytes {
+  let indices = Bytes::new(count)
+  let mut pos = 0
+  for a in 0..<alphabet {
+    if pos == count { break }
+    indices[pos] = a.to_byte()
+    pos = pos + 1
+    for b in (a + 1)..<alphabet {
+      if pos == count { break }
+      indices[pos] = a.to_byte()
+      pos = pos + 1
+      if pos == count { break }
+      indices[pos] = b.to_byte()
+      pos = pos + 1
+    }
+  }
+  indices.take_imm()
+}
+
+///| Pack the 0.3.0 literal-code schedule into one bitstream, then frame it
+///| separately into GIF data sub-blocks. This does not share buffering with
+///| the encoder, where a code can straddle two independently owned chunks.
+fn literal_lzw_reference(indices : ImmBytes, min_width : Int) -> (Int, Bytes) {
+  let clear = 1 << min_width
+  let mut width = min_width + 1
+  let mut next = clear + 2
+  let payload : Array[Byte] = []
+  let mut bits = 0
+  let mut count = 0
+  let emit = fn(code : Int, size : Int) {
+    bits = bits | (code << count)
+    count = count + size
+    while count >= 8 {
+      payload.push((bits & 255).to_byte())
+      bits = bits >> 8
+      count = count - 8
+    }
+  }
+  emit(clear, width)
+  for i in 0..<indices.length() {
+    emit(indices[i].to_int(), width)
+    if next == (1 << width) { width = width + 1 }
+    if next == 4095 {
+      emit(clear, width)
+      width = min_width + 1
+      next = clear + 2
+    } else {
+      next = next + 1
+    }
+  }
+  emit(clear + 1, width)
+  if count != 0 { payload.push((bits & 255).to_byte()) }
+  let n = payload.length()
+  let framed = Bytes::new(n + (n + 254) / 255 + 1)
+  let mut offset = 0
+  let mut pos = 0
+  while pos < n {
+    let size = (n - pos).min(255)
+    framed[offset] = size.to_byte()
+    for j in 0..<size { framed[offset + 1 + j] = payload[pos + j] }
+    offset = offset + size + 1
+    pos = pos + size
+  }
+  (n, framed)
+}
+
+test "encoder: LZW sub-block and owned-chunk boundaries match 0.3.0 byte for byte" {
+  for trial in [
+    (254, 6, 252), (255, 5, 263), (256, 5, 264),
+    (509, 5, 488), (510, 5, 489), (511, 5, 490),
+    (4079, 6, 3021), (4080, 6, 3022), (4081, 7, 2996),
+    (8159, 8, 5905), (8160, 7, 5991), (8161, 7, 5992),
+  ] {
+    let (size, min_width, pixels) = trial
+    let indices = unique_pairs(1 << min_width, pixels)
+    let (payload_size, expected) = literal_lzw_reference(indices, min_width)
+    encoder_expect(payload_size == size, "fixture LZW payload size changed")
+    let chunks : Array[Bytes] = []
+    match write_gif_lzw(indices, min_width, fn(bytes) { chunks.push(bytes); Ok(()) }) {
+      Ok(()) => ()
+      Err(err) => panic(err.to_string())
+    }
+    let mut offset = 0
+    for chunk in chunks {
+      encoder_expect(chunk.length() <= 4096, "chunk exceeds 4096 bytes")
+      for i in 0..<chunk.length() { encoder_expect(chunk[i] == expected[offset + i], "LZW output differs from literal reference") }
+      offset = offset + chunk.length()
+    }
+    encoder_expect(offset == expected.length(), "LZW output was truncated")
+  }
+}

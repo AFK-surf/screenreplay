@@ -64,3 +64,143 @@ test "composite: invalid geometry and short buffers leave canvas untouched" {
   composite_frame(short, 2147483647, 2147483647, indices, 0, 2147483646, 1, 1, false, pal, false, 0)
   if canvas != Bytes::new(16) || short != Bytes::new(7) { panic("partial write for invalid input") }
 }
+
+///| Panics instead of using `debug_assert`, which release builds strip.
+fn composite_expect(actual : Bytes, expected : Bytes, what : String) -> Unit {
+  if actual != expected { panic(what) }
+}
+
+///| Backdrop whose bytes all differ from each other and from alpha 255 (for up to 63 pixels).
+fn composite_backdrop(pixels : Int) -> Bytes {
+  let canvas = Bytes::new(pixels * 4)
+  for i in 0..<pixels * 4 { canvas[i] = (i + 1).to_byte() }
+  canvas
+}
+
+test "composite: transparent canvas keeps the backdrop and writes whole pixels" {
+  let pal = composite_test_palette()
+  let indices = gif_bytes_from_ints([0, 1, 2, 255])
+  let first = composite_backdrop(4)
+  composite_frame(first, 4, 1, indices, 0, 0, 4, 1, false, pal, true, 0)
+  composite_expect(
+    first, gif_bytes_from_ints([1, 2, 3, 4, 44, 55, 66, 255, 0, 0, 0, 255, 0, 0, 0, 255]), "transparent index 0",
+  )
+  let last = composite_backdrop(4)
+  composite_frame(last, 4, 1, indices, 0, 0, 4, 1, false, pal, true, 255)
+  composite_expect(
+    last, gif_bytes_from_ints([11, 22, 33, 255, 44, 55, 66, 255, 0, 0, 0, 255, 13, 14, 15, 16]), "transparent index 255",
+  )
+  // The interlaced path shares the result when rows keep their order.
+  let interlaced = composite_backdrop(4)
+  composite_frame(interlaced, 4, 1, indices, 0, 0, 4, 1, true, pal, true, 255)
+  composite_expect(interlaced, last, "interlaced parity")
+}
+
+test "composite: every transparent index against every palette slot" {
+  let table = Bytes::new(768)
+  for i in 0..<768 { table[i] = (i * 7 + i / 256).to_byte() }
+  let pal = Bytes::new(1024)
+  fill_palette_1024(pal, table, 0, 256)
+  let indices = Bytes::new(256)
+  for i in 0..<256 { indices[i] = (i * 5 + 3).to_byte() }
+  // -1 and 256 match no index.
+  for trans in -1..<257 {
+    let canvas = Bytes::new(1024)
+    let expected = Bytes::new(1024)
+    for i in 0..<256 {
+      let index = indices[i].to_int()
+      for channel in 0..<4 {
+        let backdrop = (i + channel * 50 + 9).to_byte()
+        canvas[i * 4 + channel] = backdrop
+        expected[i * 4 + channel] = if index == trans {
+          backdrop
+        } else if channel == 3 {
+          (255).to_byte()
+        } else {
+          table[index * 3 + channel]
+        }
+      }
+    }
+    composite_frame(canvas, 16, 16, indices, 0, 0, 16, 16, false, pal, true, trans)
+    composite_expect(canvas, expected, "transparent index " + trans.to_string())
+  }
+}
+
+test "composite: transparent clipped rows keep their source stride" {
+  let pal = composite_test_palette()
+  let indices = gif_bytes_from_ints([1, 7, 0, 7, 0, 1, 1, 1, 1])
+  let canvas = composite_backdrop(9)
+  composite_frame(canvas, 3, 3, indices, 1, 1, 3, 3, false, pal, true, 7)
+  let expected = gif_bytes_from_ints([
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+    13, 14, 15, 16, 44, 55, 66, 255, 21, 22, 23, 24,
+    25, 26, 27, 28, 29, 30, 31, 32, 11, 22, 33, 255,
+  ])
+  composite_expect(canvas, expected, "transparent clipped rectangle")
+  composite_frame(canvas, 3, 3, indices, 3, 0, 1, 1, false, pal, true, 7)
+  composite_frame(canvas, 3, 3, indices, 0, 3, 1, 1, false, pal, true, 7)
+  composite_expect(canvas, expected, "transparent off-canvas rectangles")
+  // A frame inside the canvas leaves the pixels around it alone.
+  let inner = composite_backdrop(9)
+  composite_frame(inner, 3, 3, gif_bytes_from_ints([1, 0]), 1, 0, 1, 2, false, pal, true, 0)
+  let around = composite_backdrop(9)
+  for i in 0..<4 { around[4 + i] = pal[4 + i] }
+  composite_expect(inner, around, "transparent inner rectangle")
+}
+
+test "composite: transparent narrow spans and extreme frame dimensions" {
+  let pal = composite_test_palette()
+  let indices = gif_bytes_from_ints([1, 7, 0])
+  let expected = gif_bytes_from_ints([44, 55, 66, 255, 5, 6, 7, 8, 11, 22, 33, 255])
+  // Heights and widths of 3 cover the full canvas, 4 the clipped rows.
+  for size in 3..<5 {
+    let column = composite_backdrop(3)
+    composite_frame(column, 1, 3, indices, 0, 0, 1, size, false, pal, true, 7)
+    composite_expect(column, expected, "transparent one-pixel column")
+    let row = composite_backdrop(3)
+    composite_frame(row, 3, 1, indices, 0, 0, size, 1, false, pal, true, 7)
+    composite_expect(row, expected, "transparent one-pixel row")
+  }
+  let single = composite_backdrop(1)
+  composite_frame(single, 1, 1, indices, 0, 0, 1, 1, false, pal, true, 1)
+  composite_expect(single, composite_backdrop(1), "transparent single pixel kept")
+  composite_frame(single, 1, 1, indices, 0, 0, 1, 1, false, pal, true, 7)
+  composite_expect(single, gif_bytes_from_ints([44, 55, 66, 255]), "transparent single pixel written")
+  let huge = 2147483647
+  let clipped = gif_bytes_from_ints([1, 2, 3, 4, 44, 55, 66, 255])
+  let right = composite_backdrop(2)
+  composite_frame(right, 2, 1, indices, 1, 0, huge, huge, false, pal, true, 7)
+  composite_expect(right, clipped, "transparent clipped right pixel")
+  let bottom = composite_backdrop(2)
+  composite_frame(bottom, 1, 2, indices, 0, 1, huge, huge, false, pal, true, 7)
+  composite_expect(bottom, clipped, "transparent clipped bottom pixel")
+  let kept = composite_backdrop(2)
+  composite_frame(kept, 2, 1, indices, 1, 0, huge, huge, false, pal, true, 1)
+  composite_expect(kept, composite_backdrop(2), "transparent clipped pixel kept")
+}
+
+test "composite: transparent frames with invalid geometry or short buffers write nothing" {
+  let pal = composite_test_palette()
+  let huge = 2147483647
+  // No index is transparent, so any pixel processed would show.
+  let indices = gif_bytes_from_ints([1, 1, 1, 1])
+  let canvas = composite_backdrop(4)
+  composite_frame(canvas, 2, 2, indices, -1, 0, 2, 2, false, pal, true, 0)
+  composite_frame(canvas, 2, 2, indices, 0, -1, 2, 2, false, pal, true, 0)
+  composite_frame(canvas, 2, 2, indices, 0, 0, 0, 2, false, pal, true, 0)
+  composite_frame(canvas, 2, 2, indices, 0, 0, 2, 0, false, pal, true, 0)
+  composite_frame(canvas, 0, 2, indices, 0, 0, 2, 2, false, pal, true, 0)
+  composite_frame(canvas, 2, 0, indices, 0, 0, 2, 2, false, pal, true, 0)
+  composite_expect(canvas, composite_backdrop(4), "transparent invalid geometry")
+  composite_frame(canvas, 2, 2, indices, 0, 0, 2, 2, false, Bytes::new(1023), true, 0)
+  composite_expect(canvas, composite_backdrop(4), "transparent short palette")
+  composite_frame(canvas, 2, 2, Bytes::new(3), 0, 0, 2, 2, false, pal, true, 1)
+  composite_frame(canvas, 2, 2, indices, 1, 0, 4, 2, false, pal, true, 0)
+  composite_expect(canvas, composite_backdrop(4), "transparent short indices")
+  let short = composite_backdrop(4).slice(0, 15)
+  let before = composite_backdrop(4).slice(0, 15)
+  composite_frame(short, 2, 2, indices, 0, 0, 2, 2, false, pal, true, 0)
+  composite_frame(short, 2, 2, indices, 1, 0, 1, 2, false, pal, true, 0)
+  composite_frame(short, huge, huge, indices, 0, huge - 1, 1, 1, false, pal, true, 0)
+  composite_expect(short, before, "transparent short canvas")
+}
