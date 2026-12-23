@@ -1,0 +1,192 @@
+using System.Globalization;
+using Replay.Recording;
+
+// SegmentStore's recorded-time retention, on real files: each test names the segments that must still be there, with all
+// their sidecars, and every other file must be gone.
+var tests = new (string Name, Action<Buffers> Run)[]
+{
+    ("the segment that reaches the budget exactly is kept", b =>
+    {
+        b.Add("a", "1", 0, 1000);
+        b.Add("a", "2", 1, 1000);
+        b.Add("a", "3", 2, 1500);
+        b.Prune("a", 2500, deleted: 1, kept: ["a/2", "a/3"]);
+    }),
+    ("one millisecond over the budget keeps one more segment", b =>
+    {
+        b.Add("a", "1", 0, 1000);
+        b.Add("a", "2", 1, 1000);
+        b.Add("a", "3", 2, 1500);
+        b.Prune("a", 2501, deleted: 0, kept: ["a/1", "a/2", "a/3"]);
+    }),
+    ("segments of different lengths count by their length", b =>
+    {
+        b.Add("a", "1", 0, 9000);
+        b.Add("a", "2", 1, 200);
+        b.Add("a", "3", 2, 4000);
+        b.Add("a", "4", 3, 300);
+        b.Prune("a", 4400, deleted: 1, kept: ["a/2", "a/3", "a/4"]);
+        b.Prune("a", 4300, deleted: 1, kept: ["a/3", "a/4"]);
+    }),
+    ("a zero or negative budget keeps the last segment", b =>
+    {
+        b.Add("a", "1", 0, 1000);
+        b.Add("a", "2", 1, 1000);
+        b.Add("a", "3", 2, 1000);
+        b.Prune("a", 0, deleted: 2, kept: ["a/3"]);
+        b.Prune("a", -1, deleted: 0, kept: ["a/3"]);
+    }),
+    ("nothing is deleted when all segments are shorter than the budget", b =>
+    {
+        b.Add("a", "1", 0, 1000);
+        b.Add("a", "2", 1, 1000);
+        b.Prune("a", 2001, deleted: 0, kept: ["a/1", "a/2"]);
+    }),
+    ("an empty folder deletes nothing", b => b.Prune("a", 0, deleted: 0, kept: [])),
+    ("segments of one start time are deleted in the order the store lists them", b =>
+    {
+        // (enough of them that sorting the listed ones again would move them)
+        for (var i = 0; i < 40; i++)
+        {
+            b.Add("a", i.ToString("00"), 0, 1000);
+        }
+
+        var listed = b.Listed("a");
+        b.Prune("a", 15000, deleted: 25, kept: listed[25..]);
+    }),
+    ("a segment that cannot be deleted keeps its sidecars and is not counted", b =>
+    {
+        b.Add("a", "1", 0, 1000);
+        b.Add("a", "2", 1, 1000);
+        b.Add("a", "3", 2, 1000);
+        using (b.Lock("a", "1"))
+        {
+            b.Prune("a", 1000, deleted: 1, kept: ["a/1", "a/3"]);
+        }
+
+        b.Prune("a", 1000, deleted: 1, kept: ["a/3"]);
+    }),
+    ("across folders the budget counts back over all of them by start time", b =>
+    {
+        b.Add("a", "1", 0, 1000);
+        b.Add("b", "2", 1, 700);
+        b.Add("a", "3", 2, 1000);
+        b.Add("b", "4", 3, 1500);
+        b.PruneAcross(2501, deleted: 1, kept: ["b/2", "a/3", "b/4"]);
+        b.PruneAcross(2500, deleted: 1, kept: ["a/3", "b/4"]);
+        b.PruneAcross(9000, deleted: 0, kept: ["a/3", "b/4"]);
+        b.PruneAcross(0, deleted: 1, kept: ["b/4"]);
+    }),
+    ("across folders segments of one start time are deleted in the merged order", b =>
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            b.Add("a", i.ToString("00"), 0, 1000);
+            b.Add("b", i.ToString("00"), 0, 1000);
+        }
+
+        // (the merge as it has always been: the folders' own lists one after the other, sorted by start time)
+        var merged = b.Stores.SelectMany(s => s.List()).ToList();
+        merged.Sort((x, y) => x.StartUtc.CompareTo(y.StartUtc));
+        b.PruneAcross(15000, deleted: 25, kept: merged.Skip(25).Select(b.NameOf).ToArray());
+    }),
+    ("across folders a segment that cannot be deleted is not counted", b =>
+    {
+        b.Add("a", "1", 0, 1000);
+        b.Add("b", "2", 1, 1000);
+        b.Add("a", "3", 2, 1000);
+        using (b.Lock("b", "2"))
+        {
+            b.PruneAcross(1000, deleted: 1, kept: ["b/2", "a/3"]);
+        }
+
+        b.PruneAcross(1000, deleted: 1, kept: ["a/3"]);
+    }),
+};
+
+var failed = 0;
+foreach (var (name, run) in tests)
+{
+    using var buffers = new Buffers();
+    try
+    {
+        run(buffers);
+        Console.WriteLine($"test recording::{name} ... ok");
+    }
+    catch (Exception ex)
+    {
+        failed++;
+        Console.WriteLine($"test recording::{name} ... FAILED\n{ex}");
+    }
+}
+
+Console.WriteLine($"test result: {(failed == 0 ? "ok" : "FAILED")}. {tests.Length - failed} passed; {failed} failed");
+return failed == 0 ? 0 : 1;
+
+/// Two buffer folders, a and b, in a temporary folder of their own.
+internal sealed class Buffers : IDisposable
+{
+    private readonly string root = Directory.CreateTempSubdirectory("replay-recording-tests-").FullName;
+
+    public Buffers()
+    {
+        Stores = [new SegmentStore(Directory.CreateDirectory(Path.Combine(root, "a")).FullName),
+            new SegmentStore(Directory.CreateDirectory(Path.Combine(root, "b")).FullName)];
+    }
+
+    public SegmentStore[] Stores { get; }
+
+    private SegmentStore Store(string folder) => Stores[folder == "a" ? 0 : 1];
+
+    public void Add(string folder, string id, int startSecond, double durationMs)
+    {
+        var stem = Path.Combine(root, folder, id);
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(startSecond);
+        File.WriteAllText(stem + ".mp4", id);
+        foreach (var ext in SegmentStore.Sidecars)
+        {
+            File.WriteAllText(stem + ext, "{}");
+        }
+
+        File.WriteAllText(stem + ".json", string.Create(CultureInfo.InvariantCulture,
+            $$"""{"startUtc":"{{start:O}}","durationMs":{{durationMs}}}"""));
+    }
+
+    public string NameOf(Segment segment) =>
+        Path.GetFileName(Path.GetDirectoryName(segment.Path)) + "/" + Path.GetFileNameWithoutExtension(segment.Path);
+
+    public string[] Listed(string folder) => Store(folder).List().Select(NameOf).ToArray();
+
+    public FileStream Lock(string folder, string id) =>
+        new(Path.Combine(root, folder, id + ".mp4"), FileMode.Open, FileAccess.Read, FileShare.None);
+
+    public void Prune(string folder, double keepMs, int deleted, string[] kept) =>
+        Check(Store(folder).PruneRecorded(TimeSpan.FromMilliseconds(keepMs)), deleted, kept);
+
+    public void PruneAcross(double keepMs, int deleted, string[] kept) =>
+        Check(SegmentStore.PruneRecordedAcross(Stores, TimeSpan.FromMilliseconds(keepMs)), deleted, kept);
+
+    private void Check(int count, int deleted, string[] kept)
+    {
+        Same("files", kept.SelectMany(name => SegmentStore.Sidecars.Append(".mp4").Select(ext => name + ext)),
+            Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                .Select(file => Path.GetRelativePath(root, file).Replace('\\', '/')));
+        Same("listed", kept, Stores.SelectMany(store => store.List()).Select(NameOf));
+        if (count != deleted)
+        {
+            throw new InvalidOperationException($"deleted {count}, expected {deleted}");
+        }
+    }
+
+    private static void Same(string what, IEnumerable<string> expected, IEnumerable<string> actual)
+    {
+        var want = string.Join(' ', expected.Order(StringComparer.Ordinal));
+        var have = string.Join(' ', actual.Order(StringComparer.Ordinal));
+        if (want != have)
+        {
+            throw new InvalidOperationException($"{what}: expected [{want}], have [{have}]");
+        }
+    }
+
+    public void Dispose() => Directory.Delete(root, recursive: true);
+}
