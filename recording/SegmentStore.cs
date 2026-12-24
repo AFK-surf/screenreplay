@@ -170,18 +170,26 @@ public sealed class SegmentStore(string folder)
         return gone;
     }
 
+    /// Deletes the oldest segments of all stores while they are over maxBytes together, and the oldest on the current
+    /// store's volume while that volume, the one diskFree measures, has less than keepFreeBytes free.
+    /// The newest segment of all is always kept, and a low disk also keeps the newest on its volume.
     public static (int Deleted, bool DiskTight) PruneToLimitsAcross(
         IReadOnlyList<SegmentStore> stores,
+        SegmentStore current,
         long maxBytes,
         Func<long> diskFree,
-        long keepFreeBytes = 10L << 30)
+        long keepFreeBytes = 10L << 30,
+        Func<string, string?>? volumeOf = null)
     {
-        var all = new List<(SegmentStore Store, Segment Segment)>();
+        volumeOf ??= VolumeOf;
+        var volume = volumeOf(current.Folder);
+        var all = new List<(SegmentStore Store, Segment Segment, bool Measured)>();
         foreach (var store in stores)
         {
+            var measured = string.Equals(volumeOf(store.Folder), volume, StringComparison.OrdinalIgnoreCase);
             foreach (var seg in store.List())
             {
-                all.Add((store, seg));
+                all.Add((store, seg, measured));
             }
         }
 
@@ -189,6 +197,7 @@ public sealed class SegmentStore(string folder)
         var total = all.Sum(x => x.Segment.Bytes);
         var free = diskFree();
         var initialTight = free >= 0 && free < keepFreeBytes;
+        var newestMeasured = all.FindLastIndex(x => x.Measured);
         var deleted = 0;
         for (var i = 0; i < all.Count - 1; i++)
         {
@@ -199,11 +208,17 @@ public sealed class SegmentStore(string folder)
                 break;
             }
 
+            // Deleting on another volume frees nothing on the low one.
+            if (!overMax && (!all[i].Measured || i == newestMeasured))
+            {
+                continue;
+            }
+
             if (all[i].Store.DeleteSegment(all[i].Segment))
             {
                 deleted++;
                 total -= all[i].Segment.Bytes;
-                if (free >= 0)
+                if (free >= 0 && all[i].Measured)
                 {
                     free += all[i].Segment.Bytes;
                 }
@@ -212,6 +227,8 @@ public sealed class SegmentStore(string folder)
 
         return (deleted, initialTight || (free >= 0 && free < keepFreeBytes));
     }
+
+    public static string? VolumeOf(string folder) => System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(folder));
 
     // The first segment to keep: counting back from the newest, the one whose recorded time reaches the budget is kept.
     // 0 (nothing to delete) when all of them together are shorter than it.
