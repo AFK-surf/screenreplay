@@ -126,6 +126,53 @@ var tests = new (string Name, Action<Buffers> Run)[]
         b.PruneLimitsAcross(maxBytes: 1500, freeBytes: 100L << 30, deleted: 2, kept: ["a/3"]);
         b.PruneLimitsAcross(maxBytes: 1, freeBytes: 100L << 30, deleted: 0, kept: ["a/3"]);
     }),
+    ("a disk with exactly the reserve free is not low, and one byte less deletes one segment", b =>
+    {
+        b.AddThousands(3);
+        b.PruneLowDisk(freeBytes: 10000, deleted: 0, tight: false, kept: ["a/1", "b/2", "a/3"]);
+        b.PruneLowDisk(freeBytes: 9999, deleted: 1, tight: true, kept: ["b/2", "a/3"]);
+    }),
+    ("on a low disk the oldest are deleted until their bytes make up the reserve exactly", b =>
+    {
+        b.AddThousands(5);
+        b.PruneLowDisk(freeBytes: 8000, deleted: 2, tight: true, kept: ["a/3", "b/4", "a/5"]);
+        b.PruneLowDisk(freeBytes: 8999, deleted: 2, tight: true, kept: ["a/5"]);
+    }),
+    ("on a low disk each segment counts by its own bytes, not by its length", b =>
+    {
+        b.AddBytes("a", "1", 0, 9000, 10);
+        b.AddBytes("b", "2", 1, 10, 700);
+        b.AddBytes("a", "3", 2, 10, 290);
+        b.AddBytes("b", "4", 3, 10, 1);
+        b.AddBytes("a", "5", 4, 10, 1);
+        b.PruneLowDisk(freeBytes: 9000, deleted: 3, tight: true, kept: ["b/4", "a/5"]);
+    }),
+    ("a low disk keeps the newest segment even when the reserve is not reached", b =>
+    {
+        b.AddThousands(3);
+        b.PruneLowDisk(freeBytes: 0, deleted: 2, tight: true, kept: ["a/3"]);
+        b.PruneLowDisk(freeBytes: 0, deleted: 0, tight: true, kept: ["a/3"]);
+    }),
+    ("free space that cannot be read is not low, and the capacity limit still applies", b =>
+    {
+        b.AddThousands(3);
+        b.PruneLowDisk(freeBytes: -1, deleted: 0, tight: false, kept: ["a/1", "b/2", "a/3"]);
+        b.PruneLowDisk(freeBytes: -1, deleted: 1, tight: false, kept: ["b/2", "a/3"], maxBytes: 2000);
+    }),
+    ("on a low disk a segment that cannot be deleted frees no bytes", b =>
+    {
+        b.AddThousands(4);
+        using (b.Lock("a", "1"))
+        {
+            b.PruneLowDisk(freeBytes: 9000, deleted: 1, tight: true, kept: ["a/1", "a/3", "b/4"]);
+        }
+    }),
+    ("the capacity limit and the reserve must both be met", b =>
+    {
+        b.AddThousands(7);
+        b.PruneLowDisk(freeBytes: 9000, deleted: 2, tight: true, kept: ["a/3", "b/4", "a/5", "b/6", "a/7"], maxBytes: 5000);
+        b.PruneLowDisk(freeBytes: 7000, deleted: 3, tight: true, kept: ["b/6", "a/7"], maxBytes: 4000);
+    }),
 };
 
 var failed = 0;
@@ -184,6 +231,26 @@ internal sealed class Buffers : IDisposable
 
     public void PruneLimitsAcross(long maxBytes, long freeBytes, int deleted, string[] kept) =>
         Check(SegmentStore.PruneToLimitsAcross(Stores, maxBytes, () => freeBytes).Deleted, deleted, kept);
+
+    /// Segments 1 to n of 1000 bytes, one second apart, in a and b by turns.
+    public void AddThousands(int n)
+    {
+        for (var i = 1; i <= n; i++)
+        {
+            AddBytes(i % 2 == 1 ? "a" : "b", i.ToString(CultureInfo.InvariantCulture), i, 1000, 1000);
+        }
+    }
+
+    /// Prunes with 10000 bytes to keep free, and no capacity limit unless one is given.
+    public void PruneLowDisk(long freeBytes, int deleted, bool tight, string[] kept, long maxBytes = 0)
+    {
+        var result = SegmentStore.PruneToLimitsAcross(Stores, maxBytes, () => freeBytes, keepFreeBytes: 10000);
+        Check(result.Deleted, deleted, kept);
+        if (result.DiskTight != tight)
+        {
+            throw new InvalidOperationException($"disk tight {result.DiskTight}, expected {tight}");
+        }
+    }
 
     public string NameOf(Segment segment) =>
         Path.GetFileName(Path.GetDirectoryName(segment.Path)) + "/" + Path.GetFileNameWithoutExtension(segment.Path);
