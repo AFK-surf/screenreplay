@@ -173,6 +173,40 @@ var tests = new (string Name, Action<Buffers> Run)[]
         b.PruneLowDisk(freeBytes: 9000, deleted: 2, tight: true, kept: ["a/3", "b/4", "a/5", "b/6", "a/7"], maxBytes: 5000);
         b.PruneLowDisk(freeBytes: 7000, deleted: 3, tight: true, kept: ["b/6", "a/7"], maxBytes: 4000);
     }),
+    ("a low disk deletes nothing on another volume", b =>
+    {
+        b.AddThousands(6);
+        b.PruneLowDisk(freeBytes: 9000, deleted: 1, tight: true, kept: ["a/1", "a/3", "b/4", "a/5", "b/6"], volumes: ("C:\\", "D:\\"));
+        b.PruneLowDisk(freeBytes: 10000, deleted: 0, tight: false, kept: ["a/1", "a/3", "b/4", "a/5", "b/6"], volumes: ("C:\\", "D:\\"));
+    }),
+    ("a low disk deletes the oldest of all folders on its volume, in any case of its name", b =>
+    {
+        b.AddThousands(4);
+        b.PruneLowDisk(freeBytes: 8000, deleted: 2, tight: true, kept: ["a/3", "b/4"], volumes: ("d:\\", "D:\\"));
+    }),
+    ("the capacity limit still deletes the oldest on every volume", b =>
+    {
+        b.AddThousands(5);
+        b.PruneLowDisk(freeBytes: 10000, deleted: 3, tight: false, kept: ["b/4", "a/5"], maxBytes: 2000, volumes: ("C:\\", "D:\\"));
+    }),
+    ("bytes deleted on another volume for the capacity limit are not free on the low disk", b =>
+    {
+        b.AddThousands(6);
+        b.PruneLowDisk(freeBytes: 8000, deleted: 3, tight: true, kept: ["a/3", "a/5", "b/6"], maxBytes: 5000, volumes: ("C:\\", "D:\\"));
+    }),
+    ("a low disk keeps the newest segment on its volume, also when a newer one is on another", b =>
+    {
+        b.AddThousands(5);
+        b.PruneLowDisk(freeBytes: 0, deleted: 1, tight: true, kept: ["a/1", "a/3", "b/4", "a/5"], volumes: ("C:\\", "D:\\"));
+        b.PruneLowDisk(freeBytes: 0, deleted: 0, tight: true, kept: ["a/1", "a/3", "b/4", "a/5"], volumes: ("C:\\", "D:\\"));
+    }),
+    ("the volume of a folder is its drive", _ =>
+    {
+        if (SegmentStore.VolumeOf(@"C:\Replay\Buffer") != @"C:\" || SegmentStore.VolumeOf(@"D:\Buffer") != @"D:\")
+        {
+            throw new InvalidOperationException("a folder's volume should be its drive's root");
+        }
+    }),
 };
 
 var failed = 0;
@@ -230,7 +264,7 @@ internal sealed class Buffers : IDisposable
     }
 
     public void PruneLimitsAcross(long maxBytes, long freeBytes, int deleted, string[] kept) =>
-        Check(SegmentStore.PruneToLimitsAcross(Stores, maxBytes, () => freeBytes).Deleted, deleted, kept);
+        Check(SegmentStore.PruneToLimitsAcross(Stores, Stores[1], maxBytes, () => freeBytes).Deleted, deleted, kept);
 
     /// Segments 1 to n of 1000 bytes, one second apart, in a and b by turns.
     public void AddThousands(int n)
@@ -241,10 +275,12 @@ internal sealed class Buffers : IDisposable
         }
     }
 
-    /// Prunes with 10000 bytes to keep free, and no capacity limit unless one is given.
-    public void PruneLowDisk(long freeBytes, int deleted, bool tight, string[] kept, long maxBytes = 0)
+    /// Prunes with b as the current folder, 10000 bytes to keep free there, and no capacity limit unless one is given.
+    /// a and b are on their real volume, the same for both, unless volumes are given for them.
+    public void PruneLowDisk(long freeBytes, int deleted, bool tight, string[] kept, long maxBytes = 0, (string A, string B)? volumes = null)
     {
-        var result = SegmentStore.PruneToLimitsAcross(Stores, maxBytes, () => freeBytes, keepFreeBytes: 10000);
+        Func<string, string?>? volumeOf = volumes is { } v ? folder => folder == Stores[0].Folder ? v.A : v.B : null;
+        var result = SegmentStore.PruneToLimitsAcross(Stores, Stores[1], maxBytes, () => freeBytes, keepFreeBytes: 10000, volumeOf);
         Check(result.Deleted, deleted, kept);
         if (result.DiskTight != tight)
         {

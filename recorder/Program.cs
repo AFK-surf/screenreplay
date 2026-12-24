@@ -1053,7 +1053,7 @@ internal sealed class RecorderApp : IDisposable
             }
             limitStores.Add(store);
             const long KeepFree = 10L << 30;
-            var (_, tight) = SegmentStore.PruneToLimitsAcross(limitStores, settings.MaxBytes, DiskFree, KeepFree);
+            var (_, tight) = SegmentStore.PruneToLimitsAcross(limitStores, store, settings.MaxBytes, DiskFree, KeepFree);
             diskTight = tight;
 
             var segments = store.List().OrderBy(s => s.StartUtc).ToList();
