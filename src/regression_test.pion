@@ -565,9 +565,13 @@ test "export_bytes respects app_filter clip_spans" {
   export_mode.set(0)
   let full_bytes = export_bytes()
   assert_true((full_bytes - 45000000.0).abs() < 1000.0, "unfiltered lossless bytes")
+  export_mode.set(2)
+  let full_custom = export_bytes()
+  export_mode.set(0)
   app_filter.set(["Code"])
+  assert_eq_int(mode(), 2, "multi-span filtered clip auto-upgrades off lossless to prevent pre-roll leak")
   let filtered_bytes = export_bytes()
-  assert_true(filtered_bytes < full_bytes * 0.6, "filtered lossless bytes exclude skipped middle stretch")
+  assert_true(filtered_bytes < full_custom * 0.6, "filtered export bytes exclude skipped middle stretch")
   export_mode.set(1)
   export_size.set(0)
   let by_size = export_bytes()
@@ -868,8 +872,10 @@ test "recording dot and sponsor card stay idle at rest (idle_2s == 0)" {
 
 test "fenjue P0/P1: buffer_subfolder isolation, exact app-filter clip spans, empty intersection, and 2x no_copy" {
   // P0: custom folder always isolates into ScreenReplayBuffer subfolder without nesting twice.
-  assert_eq_str(buffer_subfolder("D:\\Videos"), "D:\\Videos\\ScreenReplayBuffer", "custom folder gets ScreenReplayBuffer subfolder")
-  assert_eq_str(buffer_subfolder("D:\\Videos\\ScreenReplayBuffer\\"), "D:\\Videos\\ScreenReplayBuffer", "already isolated folder not nested twice")
+  let sample_dir = if is_mac() { "/Users/test/Videos" } else { "D:\\Videos" }
+  let isolated = pjoin(sample_dir, "ScreenReplayBuffer")
+  assert_eq_str(buffer_subfolder(sample_dir), isolated, "custom folder gets ScreenReplayBuffer subfolder")
+  assert_eq_str(buffer_subfolder(isolated + (if is_mac() { "/" } else { "\\" })), isolated, "already isolated folder not nested twice")
 
   // P1: 1.5s gap merge applies to timeline axis only; clip_spans never swallows intervening excluded app.
   test_reset_fixture()
