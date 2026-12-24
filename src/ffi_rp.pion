@@ -251,7 +251,8 @@ fn rp_can_write(dir : Bytes) -> Int {
   if rp_mkdirs(dir) == 0 {
     return 0
   }
-  let probe = pjoin(dir_s, ".replay-write-probe")
+  rp_probe_seq.v += 1
+  let probe = pjoin(dir_s, ".screenreplay-write-probe-\{rp_now().to_int64()}-\{rp_probe_seq.v}")
   match fs_write_atomic_bytes(probe, Bytes::new(0)) {
     Ok(_) => {
       rp_delete(cstr(probe))
@@ -437,16 +438,22 @@ fn rp_hide_from_capture(on : Bool) -> Unit {
     told[0] = (-1, false)
   }
   let mut i = 0
+  let mut any_failed = false
   while i < wids.length() {
     let wid = wids[i]
     let (was_wid, was_on) = told[i]
-    if (i == 0 || wid > 0) && (was_wid != wid || was_on != on) {
-      if hostapi::window_set_exclude_from_capture(wid, on) {
-        told[i] = (wid, on)
+    if i == 0 || wid > 0 {
+      if was_wid != wid || was_on != on {
+        if hostapi::window_set_exclude_from_capture(wid, on) {
+          told[i] = (wid, on)
+        } else if on {
+          any_failed = true
+        }
       }
     }
     i += 1
   }
+  capture_exclude_failed.set(if on { any_failed } else { false })
 }
 
 // A window closed: told again whatever it was told, should the host give its id to one opened after it.

@@ -392,7 +392,17 @@ extern "C" void rp_idx_dir(const uint8_t *dir, int64_t dir_len) {
 extern "C" void rp_idx_add(const uint8_t *path, int64_t path_len, double dur) {
   std::lock_guard<std::mutex> lock(mu);
   std::string key = rp_str(path, path_len);
-  if (key.empty() || segs.count(key)) return;
+  if (key.empty()) return;
+  auto it = segs.find(key);
+  if (it != segs.end()) {
+    if (it->second.dropped) {
+      it->second.dropped = 0;
+      it->second.dur = dur;
+      recount();
+      work.notify_all();
+    }
+    return;
+  }
   Seg s;
   s.path = key;
   s.stem = stem_of(key);
@@ -406,7 +416,18 @@ extern "C" void rp_idx_add(const uint8_t *path, int64_t path_len, double dur) {
 extern "C" void rp_idx_add_clip(const uint8_t *path, int64_t path_len, double dur) {
   std::lock_guard<std::mutex> lock(mu);
   std::string key = rp_str(path, path_len);
-  if (key.empty() || segs.count(key)) return;
+  if (key.empty()) return;
+  auto it = segs.find(key);
+  if (it != segs.end()) {
+    if (it->second.dropped) {
+      it->second.dropped = 0;
+      it->second.dur = dur;
+      it->second.prefer = ++prefer_clock;
+      recount();
+      work.notify_all();
+    }
+    return;
+  }
   Seg s;
   s.path = key;
   s.dur = dur;

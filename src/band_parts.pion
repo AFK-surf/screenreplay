@@ -59,14 +59,25 @@ fn current_piece(parent : view::View, w : () -> Double) -> Unit {
     o.box(fn(b) {
       let rect = fn() -> Option[(Double, Double)] {
         let p = pos_drawn(b)
-        for pc in pieces_now.get() {
-          if p >= pc.0 && p < pc.1 {
-            let a = clamp(x_drawn_of(b, pc.0, w()), 0.0, w())
-            let z = clamp(x_drawn_of(b, pc.1, w()), 0.0, w())
-            return if z - a >= 2.0 { Some((a, z - a - 1.0)) } else { None }
+        let ps = pieces_now.get()
+        let mut lo = 0
+        let mut hi = ps.length()
+        while lo < hi {
+          let mid = (lo + hi) / 2
+          if ps[mid].1 <= p {
+            lo = mid + 1
+          } else {
+            hi = mid
           }
         }
-        None
+        if lo < ps.length() && p >= ps[lo].0 && p < ps[lo].1 {
+          let pc = ps[lo]
+          let a = clamp(x_drawn_of(b, pc.0, w()), 0.0, w())
+          let z = clamp(x_drawn_of(b, pc.1, w()), 0.0, w())
+          if z - a >= 2.0 { Some((a, z - a - 1.0)) } else { None }
+        } else {
+          None
+        }
       }
       b
       .height(view::Live::Is(Some(strip_h)))
@@ -243,20 +254,6 @@ fn pin_picture(fill : Int64, ground : Int64) -> pixels::Vector {
 fn pin_covered() -> Int64 {
   tone(0x484A51FFL, 0xAEB3BBFFL)}
 
-fn mark_after(abs : Double) -> Option[Double] {
-  data()
-  let mut next : Option[Double] = Option::None
-  for m in marks {
-    let better = match next {
-      None => true
-      Some(nv) => m < nv
-    }
-    if m > abs && better {
-      next = Option::Some(m)
-    }
-  }
-  next}
-
 fn marks_layer(band : view::View, w : () -> Double) -> Unit {
   band.box(fn(o) {
     o.over(view::Live::Is(true)) |> ignore
@@ -264,9 +261,14 @@ fn marks_layer(band : view::View, w : () -> Double) -> Unit {
       data()
       let all = marks.copy()
       arr_sort_double(all)
-      all
-    }, fn(m : Double) -> Int64 { m.to_int64() }, fn(row, m) {
-      let abs = m.untracked()
+      let pairs : Array[(Double, Option[Double])] = Array::with_capacity(all.length())
+      for i, m in all {
+        let next = if i + 1 < all.length() { Option::Some(all[i + 1]) } else { Option::None }
+        pairs.push((m, next))
+      }
+      pairs
+    }, fn(m : (Double, Option[Double])) -> Int64 { m.0.to_int64() }, fn(row, mp) {
+      let abs = mp.untracked().0
       row.over(view::Live::Is(true)).lines_up(view::Live::Is(Some(view::Along::Start))) |> ignore
       pressable(row, fn() { wall(abs) }, fn() { seek_to(abs - t0()) }, fn(b) {
         let grow : Option[motion::NodeWay] = if abs == just_marked.v && !motion_off_now() {
@@ -279,7 +281,7 @@ fn marks_layer(band : view::View, w : () -> Double) -> Unit {
         }
         let x = fn() { x_drawn_of(b, abs - t0(), w()) }
         let shows = fn() {
-          match mark_after(abs) {
+          match mp.get().1 {
             Option::Some(n) => {
               let vl = view_len()
               clamp((ax_d(n - t0(), vl) - ax_d(abs - t0(), vl)) / vl * w(), 4.0, 16.0)

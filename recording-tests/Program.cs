@@ -102,6 +102,30 @@ var tests = new (string Name, Action<Buffers> Run)[]
 
         b.PruneAcross(1000, deleted: 1, kept: ["a/3"]);
     }),
+    ("ownership predicate rejects non-segment user files and accepts timestamped segments", _ =>
+    {
+        if (!SegmentStore.IsOwnedBufferFile("20261224-120000-123-abcd.mp4", includeLegacyAudio: true) ||
+            !SegmentStore.IsOwnedBufferFile("20261224-120000-123-abcd.json", includeLegacyAudio: true) ||
+            !SegmentStore.IsOwnedBufferFile("20261224-120000-123-abcd.m4a", includeLegacyAudio: true))
+        {
+            throw new InvalidOperationException("owned timestamped segment files should be recognized");
+        }
+        foreach (var userFile in new[] { "holiday.mp4", "package.json", "meeting.m4a", "notes.txt", "20261224-bad.mp4" })
+        {
+            if (SegmentStore.IsOwnedBufferFile(userFile, includeLegacyAudio: true))
+            {
+                throw new InvalidOperationException($"non-segment user file must never be treated as owned: {userFile}");
+            }
+        }
+    }),
+    ("capacity limit prunes oldest segments across folders while keeping the newest segment", b =>
+    {
+        b.AddBytes("a", "1", 0, 1000, 1000);
+        b.AddBytes("b", "2", 1, 1000, 1000);
+        b.AddBytes("a", "3", 2, 1000, 1000);
+        b.PruneLimitsAcross(maxBytes: 1500, freeBytes: 100L << 30, deleted: 2, kept: ["a/3"]);
+        b.PruneLimitsAcross(maxBytes: 1, freeBytes: 100L << 30, deleted: 0, kept: ["a/3"]);
+    }),
 };
 
 var failed = 0;
@@ -151,6 +175,15 @@ internal sealed class Buffers : IDisposable
         File.WriteAllText(stem + ".json", string.Create(CultureInfo.InvariantCulture,
             $$"""{"startUtc":"{{start:O}}","durationMs":{{durationMs}}}"""));
     }
+
+    public void AddBytes(string folder, string id, int startSecond, double durationMs, int mp4Bytes)
+    {
+        Add(folder, id, startSecond, durationMs);
+        File.WriteAllBytes(Path.Combine(root, folder, id + ".mp4"), new byte[mp4Bytes]);
+    }
+
+    public void PruneLimitsAcross(long maxBytes, long freeBytes, int deleted, string[] kept) =>
+        Check(SegmentStore.PruneToLimitsAcross(Stores, maxBytes, () => freeBytes).Deleted, deleted, kept);
 
     public string NameOf(Segment segment) =>
         Path.GetFileName(Path.GetDirectoryName(segment.Path)) + "/" + Path.GetFileNameWithoutExtension(segment.Path);

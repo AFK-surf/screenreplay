@@ -22,21 +22,6 @@ fn steam_at(phase : Double) -> (Double, Double) {
     (0.95 + (0.10 - 0.95) * t, -0.8 + (-2.4 - -0.8) * t)
   }}
 
-fn heart_at(t : Double) -> (Double, Double, Double) {
-  let lerp = fn(a : Double, b : Double, k : Double) { a + (b - a) * k }
-  if t <= 0.0 || t >= 1.0 {
-    (0.0, 5.0, 0.5)
-  } else if t < 0.35 {
-    let k = t / 0.35
-    (lerp(0.0, 1.0, k), lerp(5.0, -2.0, k), lerp(0.5, 1.1, k))
-  } else if t < 0.75 {
-    let k = (t - 0.35) / 0.4
-    (lerp(1.0, 0.95, k), lerp(-2.0, -5.0, k), lerp(1.1, 0.95, k))
-  } else {
-    let k = (t - 0.75) / 0.25
-    (lerp(0.95, 0.0, k), lerp(-5.0, -10.0, k), lerp(0.95, 0.8, k))
-  }}
-
 fn sponsor_card(p : view::View) -> Unit {
   pressable(p, fn() { t("赞助作者") }, fn() {
     rp_launch(cstr(sponsor_url + (if is_english() { "?lang=en" } else { "?lang=zh" }))) |> ignore
@@ -44,9 +29,6 @@ fn sponsor_card(p : view::View) -> Unit {
     let hand = motion::NodeWay::new(0.0)
     let lift = motion::NodeWay::new(0.0)
     let steam = motion::NodeWay::new(0.45)
-    let heart = motion::NodeWay::new(0.0)
-    let sheen = motion::NodeWay::new(1.0)
-    let glow = motion::NodeWay::new(1.0)
     let held = motion::NodeWay::new(1.0)
     // REPLAY_DEV_POINTER=1: synthetic test pointer doesn't trigger pointed(), fall back to pointer_within().
     let dev_hand = ui::env("REPLAY_DEV_POINTER") == "1"
@@ -87,10 +69,8 @@ fn sponsor_card(p : view::View) -> Unit {
         return (1.5, focus_ring())
       }
       let h = hand.shown(card)
-      let g = glow.shown(card)
-      let bump = if g <= 0.0 || g >= 1.0 { 0.0 } else if g < 0.4 { g / 0.4 } else { (1.0 - g) / 0.6 }
       let base = if is_dark() { 0.22 + 0.24 * h } else { 0.24 + 0.24 * h }
-      (1.0, with_alpha(if h > 0.5 { amber_hi() } else { amber() }, base + 0.2 * bump))
+      (1.0, with_alpha(if h > 0.5 { amber_hi() } else { amber() }, base))
     }))
     |> ignore
     card.box(fn(badge) {
@@ -131,20 +111,6 @@ fn sponsor_card(p : view::View) -> Unit {
         }
       })
       |> ignore
-      badge.box(fn(h) {
-        h
-        .over(view::Live::Is(true), edges=(None, Some(-4.0), Some(-4.0), None))
-        .width(view::Live::Is(Some(12.0)))
-        .height(view::Live::Is(Some(12.0)))
-        .presses(view::Live::Is(false))
-        .picture(view::Live::Is(Some({ w: 16.0, h: 16.0, layers: [layer("M8 13.7C8 13.7 2 9.8 2 5.6A3.2 3.2 0 0 1 8 3.8A3.2 3.2 0 0 1 14 5.6C14 9.8 8 13.7 8 13.7Z", 0xFFFFFFFFL)] })))
-        .tint(view::Live::By(fn() { tone(0xFF6B7AFFL, 0xE5384FFFL) }))
-        .alpha(view::Live::By(fn() { heart_at(heart.shown(card)).0 }))
-        .offset(view::Live::By(fn() { (0.0, heart_at(heart.shown(card)).1) }))
-        .scale(view::Live::By(fn() { heart_at(heart.shown(card)).2 }))
-        |> ignore
-      })
-      |> ignore
     })
     |> ignore
     card.box(fn(copy) {
@@ -161,7 +127,7 @@ fn sponsor_card(p : view::View) -> Unit {
       pill
       .row(view::Live::Is(true))
       .height(view::Live::Is(Some(28.0)))
-      .padding(view::Live::Is((10.0, 0.0, 10.0, 0.0)))
+      .padding(view::Live::Is((12.0, 0.0, 9.0, 0.0)))
       .gap(view::Live::Is(4.0))
       .radius(view::Live::Is(7.0))
       .clips(view::Live::Is(true))
@@ -170,7 +136,7 @@ fn sponsor_card(p : view::View) -> Unit {
       .offset(view::Live::By(fn() { (hand.shown(card), 0.0) }))
       |> ignore
       let ink = fn() { tone(0x16120BFFL, 0xFFFFFFFFL) }
-      words(pill, fn() { t("请喝咖啡") }, 12.0, ink, weight=600) |> ignore
+      words(pill, fn() { t("请喝咖啡") }, 12.0, ink, weight=600).words_trim(view::Live::Is(true)) |> ignore
       pill.box(fn(g) {
         g
         .width(view::Live::Is(Some(12.0)))
@@ -178,22 +144,6 @@ fn sponsor_card(p : view::View) -> Unit {
         .picture(view::Live::Is(Some(vector("M5 11L11 5M6 5h5v5", 16.0, 16.0, stroke=1.8))))
         .tint(view::Live::By(ink))
         |> ignore
-      })
-      |> ignore
-      pill.box(fn(band) {
-        band
-        .over(view::Live::Is(true), edges=(Some(0.0), Some(0.0), None, Some(0.0)))
-        .width(view::Live::Is(Some(44.0)))
-        .presses(view::Live::Is(false))
-        .fades(view::Live::Is((20.0, 0.0, 20.0, 0.0)))
-        .alpha(view::Live::By(fn() {
-          let s = sheen.shown(card)
-          if s <= 0.0 || s >= 1.0 { 0.0 } else { 1.0 }
-        }))
-        .offset(view::Live::By(fn() { (-50.0 + 200.0 * sheen.shown(card), 0.0) }))
-        |> ignore
-        // .fades() masks child content, not this node's own ground.
-        band.box(fn(w) { w.grow(view::Live::Is(1.0)).ground(view::Live::Is(0xFFFFFF6BL)) |> ignore }) |> ignore
       })
       |> ignore
     })

@@ -138,8 +138,11 @@ fn export_speed() -> Double {
 fn clip_out_len() -> Double {
   clip_kept() / export_speed()}
 
+fn clip_has_internal_cut() -> Bool {
+  clip_spans(clip_a.get(), clip_b.get()).length() > 1}
+
 fn no_copy() -> Bool {
-  cropping() || export_speed() != 1.0}
+  cropping() || export_speed() != 1.0 || clip_has_internal_cut()}
 
 fn mode() -> Int {
   if no_copy() && export_mode.get() == 0 {
@@ -393,6 +396,17 @@ fn follow_gif_estimate(root : view::View, key : String) -> Unit {
   }}
 
 fn clip_spans(a : Double, b : Double) -> Array[(Double, Double)] {
+  if !app_filter.get().is_empty() {
+    let out : Array[(Double, Double)] = []
+    for k in kept_exact_now.get() {
+      let s = dmax(a, k.0)
+      let e = dmin(b, k.1)
+      if e > s {
+        out.push((s, e))
+      }
+    }
+    return out
+  }
   match axis() {
     Option::None => [(a, b)]
     Option::Some(ax) => {
@@ -469,7 +483,7 @@ fn new_clip_path(ext? : String) -> String {
   let base = pjoin(dir, (if signals::untracked(is_english) { "Replay " } else { "回放 " }) + stamp(t0() + clip_a.untracked()))
   let mut path = base + ext
   let mut n = 2
-  while rp_size(cstr(path)) > 0.0 || rp_size(cstr(path + ".partial" + ext)) > 0.0 {
+  while rp_size(cstr(path)) >= 0.0 || rp_size(cstr(path + ".partial" + ext)) >= 0.0 {
     path = base + " (\{n})" + ext
     n += 1
   }
@@ -481,11 +495,22 @@ fn save_clip(copy? : Bool) -> Unit {
   if export_out.untracked() != "" {
     return
   }
-  let out = new_clip_path()
-  let partial = out + ".partial.mp4"
-  set_playing(false)
   let (a, b) = (clip_a.untracked(), clip_b.untracked())
-  if rp_concat_start(cstr(clip_plan(a, b)), cstr(partial)) == 0 {
+  let plan = clip_plan(a, b)
+  if plan == "" {
+    if export_open.untracked() {
+      export_error.set(t("所选片段内没有该应用的画面"))
+    } else {
+      say_saved(t("所选片段内没有该应用的画面"))
+      saved_path.set("")
+    }
+    return
+  }
+  let out = new_clip_path()
+  export_partial_seq.v += 1
+  let partial = out + ".partial.\{rp_now().to_int64()}.\{export_partial_seq.v}.mp4"
+  set_playing(false)
+  if rp_concat_start(cstr(plan), cstr(partial)) == 0 {
     return
   }
   export_out.set(out)
@@ -538,9 +563,15 @@ fn follow_concat(out : String, partial : String, len : Double) -> Unit {
   match rp_concat_state() {
     2 => {
       let mut r = rp_concat_take()
+      let mut final_out = out
       let cancelled = r == -2147467260 // E_ABORT
-      if r == 0 && rp_rename(cstr(partial), cstr(out)) != 1 {
-        r = -2000
+      if r == 0 && rp_rename(cstr(partial), cstr(final_out)) != 1 {
+        let alt = new_clip_path()
+        if alt != final_out && rp_rename(cstr(partial), cstr(alt)) == 1 {
+          final_out = alt
+        } else {
+          r = -2000
+        }
       }
       if r != 0 {
         rp_delete(cstr(partial))
@@ -548,8 +579,8 @@ fn follow_concat(out : String, partial : String, len : Double) -> Unit {
       export_out.set("")
       set_export_busy(false)
       if r == 0 {
-        saved_path.set(out)
-        saved_said(out, len)
+        saved_path.set(final_out)
+        saved_said(final_out, len)
         export_open.set(false)
         clipping.set(false)
       } else if !cancelled {
@@ -560,7 +591,7 @@ fn follow_concat(out : String, partial : String, len : Double) -> Unit {
           saved_path.set("")
         }
       }
-      hostapi::log("REPLAY save \{r} \{out}")
+      hostapi::log("REPLAY save \{r} \{final_out}")
     }
     _ => {
       export_done.set(rp_concat_progress())
@@ -601,6 +632,10 @@ fn export_now(copy : Bool) -> Unit {
   // For cropped GIFs, scale the source frame first so the cropped region matches target GIF width.
   let scale = if codec == 3 && cw > 0 { gif_scale(cw.to_double()) } else { 1.0 }
   let plan = clip_plan(clip_a.untracked(), clip_b.untracked())
+  if plan == "" {
+    export_error.set(t("所选片段内没有该应用的画面"))
+    return
+  }
   let quality = if signals::untracked(quality_export) { export_quality.untracked() } else { -1 }
   let r = rp_export_start(cstr(plan), cstr(out), w, h, fps, rate.to_int(), codec, cstr(crops), scale, signals::untracked(export_speed), quality)
   let said = crops.replace("\t", ",").replace("\n", ";")
@@ -736,7 +771,7 @@ fn sheet(root : view::View, open : () -> Bool, close : () -> Unit, w : Double, b
       s
       .over(view::Live::Is(true))
       .modal(view::Live::By(open))
-      .presses(view::Live::Is(true))
+      .presses(view::Live::By(open))
       .lines_up(view::Live::Is(Some(view::Along::Middle)))
       .lies_along(view::Live::Is(view::Lies::Middle))
       .ground(view::Live::By(fn() { mix(clear(scrim_ground()), scrim_ground(), way.shown(s)) }))
@@ -750,7 +785,7 @@ fn sheet(root : view::View, open : () -> Bool, close : () -> Unit, w : Double, b
         .padding(view::Live::Is(if bare { (0.0, 0.0, 0.0, 0.0) } else { (24.0, 20.0, 24.0, 20.0) }))
         .gap(view::Live::Is(if bare { 0.0 } else { 12.0 }))
         .height(view::Live::Is(if h > 0.0 { Some(h) } else { None }))
-        .presses(view::Live::Is(true))
+        .presses(view::Live::By(open))
         .on_press(fn() {  })
         .alpha(view::Live::By(fn() { way.shown(card) }))
         .scale(view::Live::By(fn() { if motion_off() { 1.0 } else { 0.97 + 0.03 * way.shown(card) } }))

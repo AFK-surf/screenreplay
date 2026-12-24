@@ -35,25 +35,38 @@ fn volume_control(parent : view::View, stage? : Bool, rate? : () -> Double) -> U
       save_prefs()
     }, stage=stage, tip_words=fn() { if sounds_at(rate()) { words() } else { t("超过 4× 没有声音") } })
     let open = motion::NodeWay::new(0.0)
+    let open_flag = signals::signal(false)
     let close_later : signals::Ref[() -> Unit] = signals::ref_new(fn() {  })
     area.reacts(fn() { area.pointer_within() || speaker.pointed() || speaker.focus_shown() || volume_drag.get() }, fn(on) {
       (close_later.v)()
       close_later.v = fn() {  }
       if on {
-        open.go_ms(area, 80.0, if motion_off() { 1.0 } else { 140.0 })
+        open_flag.set(true)
+        open.go_ms(area, 1.0, if motion_off() { 1.0 } else { 140.0 })
       } else {
         close_later.v = area.at_moment(now() + 400.0, fn() {
+            open_flag.set(false)
             open.go_ms(area, 0.0, if motion_off() { 1.0 } else { 140.0 })
           }, later=true)
       }
     })
     area.box(fn(clip) {
-      clip.height(view::Live::Is(Some(24.0))).clips(view::Live::Is(true)).width(view::Live::By(fn() { Some(open.shown(clip)) })) |> ignore
+      clip
+      .height(view::Live::Is(Some(24.0)))
+      .width(view::Live::Is(Some(80.0)))
+      .clips(view::Live::Is(true))
+      .presses(view::Live::By(fn() { open_flag.get() }))
+      |> ignore
       clip.box(fn(s) {
         if stage {
           desktop_tokens::provide_look(s, fn(p) { p.with_dark(true) })
         }
-        s.width(view::Live::Is(Some(76.0))).padding(view::Live::Is((4.0, 0.0, 4.0, 0.0))) |> ignore
+        s
+        .width(view::Live::Is(Some(76.0)))
+        .padding(view::Live::Is((4.0, 0.0, 4.0, 0.0)))
+        .alpha(view::Live::By(fn() { open.shown(s) }))
+        .offset(view::Live::By(fn() { if motion_off() { (0.0, 0.0) } else { (-12.0 * (1.0 - open.shown(s)), 0.0) } }))
+        |> ignore
         desktop_ui::Slider(
           s,
           value=fn() { if muted.get() { 0.0 } else { volume.get() } },

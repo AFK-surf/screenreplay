@@ -565,9 +565,13 @@ test "export_bytes respects app_filter clip_spans" {
   export_mode.set(0)
   let full_bytes = export_bytes()
   assert_true((full_bytes - 45000000.0).abs() < 1000.0, "unfiltered lossless bytes")
+  export_mode.set(2)
+  let full_custom = export_bytes()
+  export_mode.set(0)
   app_filter.set(["Code"])
+  assert_eq_int(mode(), 2, "multi-span filtered clip auto-upgrades off lossless to prevent pre-roll leak")
   let filtered_bytes = export_bytes()
-  assert_true(filtered_bytes < full_bytes * 0.6, "filtered lossless bytes exclude skipped middle stretch")
+  assert_true(filtered_bytes < full_custom * 0.6, "filtered export bytes exclude skipped middle stretch")
   export_mode.set(1)
   export_size.set(0)
   let by_size = export_bytes()
@@ -864,4 +868,118 @@ test "recording dot and sponsor card stay idle at rest (idle_2s == 0)" {
   t.frame(ms=1000.0)
   assert_eq_int(desktop_audit::host_frames_over(t, 2000.0), 0, "titlebar recording dot and sponsor card must be idle over 2s at rest")
   t.dispose()
+}
+
+test "fenjue P0/P1: buffer_subfolder isolation, exact app-filter clip spans, empty intersection, and 2x no_copy" {
+  // P0: custom folder always isolates into ScreenReplayBuffer subfolder without nesting twice.
+  let sample_dir = if is_mac() { "/Users/test/Videos" } else { "D:\\Videos" }
+  let isolated = pjoin(sample_dir, "ScreenReplayBuffer")
+  assert_eq_str(buffer_subfolder(sample_dir), isolated, "custom folder gets ScreenReplayBuffer subfolder")
+  assert_eq_str(buffer_subfolder(isolated + (if is_mac() { "/" } else { "\\" })), isolated, "already isolated folder not nested twice")
+
+  // P1: 1.5s gap merge applies to timeline axis only; clip_spans never swallows intervening excluded app.
+  test_reset_fixture()
+  apps.clear()
+  let base = segs[0].start
+  apps.push((base, "Code"))
+  apps.push((base + 10000.0, "SecretChat"))
+  apps.push((base + 11000.0, "Code")) // 1.0s gap <= 1.5s
+  apps.push((base + 25000.0, "Chrome"))
+  data_changed()
+  app_filter.set(["Code"])
+  clip_a.set(0.0)
+  clip_b.set(25000.0)
+  let exact = clip_spans(0.0, 25000.0)
+  assert_eq_int(exact.length(), 2, "exact clip_spans preserves 1s excluded SecretChat gap instead of merging")
+  assert_eq_f64(exact[0].1, 10000.0, "first exact span ends before SecretChat")
+  assert_eq_f64(exact[1].0, 11000.0, "second exact span resumes after SecretChat")
+  assert_true(no_copy(), "multi-span filtered clip forces re-encode (no keyframe pre-roll leak)")
+
+  // P1: empty intersection with filtered app returns empty spans instead of exporting excluded footage.
+  clip_a.set(30000.0)
+  clip_b.set(50000.0)
+  assert_eq_int(clip_spans(30000.0, 50000.0).length(), 0, "excluded-only range produces 0 spans")
+  assert_eq_str(clip_plan(30000.0, 50000.0), "", "excluded-only range produces empty clip_plan")
+
+  // P1: 2x export speed sets no_copy even without cropping or app filter.
+  app_filter.set([])
+  clipping.set(true)
+  clip_a.set(0.0)
+  clip_b.set(15000.0)
+  speed.set(1.0)
+  assert_true(!no_copy(), "1x uncropped single-span allows lossless copy")
+  speed.set(2.0)
+  assert_true(no_copy(), "2x speed forces re-encode via no_copy")
+  speed.set(1.0)
+  clipping.set(false)
+
+  // P1: partial clip names are filtered out cleanly without touching disk.
+  assert_true(is_partial_clip_name("Replay 2026-12-24.mp4.partial.mp4"), "legacy partial filtered")
+  assert_true(is_partial_clip_name("Replay 2026-12-24.mp4.partial.1234.1.mp4"), "unique partial filtered")
+  assert_true(!is_partial_clip_name("Replay 2026-12-24.mp4"), "finished clip kept")
+}
+
+test "fenjue P2: volume_control animates with zero layout passes and sheet exit releases hits on frame 0" {
+  test_reset_fixture()
+  still_motion.set(false)
+  let t = ui::Tester::tree(fn(root : view::View) {
+    the_root.v = Some(root)
+    ui::set_tree_theme(sf_ui_theme_now)
+    sr_provide_suite(root)
+    let _ = root.box(fn(b) {
+      b.row(view::Live::Is(true)).pad(view::Live::Is(16.0)) |> ignore
+      volume_control(b)
+    })
+  }, w=400.0, h=100.0)
+  t.frame()
+  let laid_now = fn() {
+    match the_root.v {
+      Some(r) => r.tree.work().laid
+      None => -1
+    }
+  }
+  let spk = t.get(view::Role::Button, label="静音")
+  let laid0 = laid_now()
+  t.move_to(spk.rect.0 + spk.rect.2 * 0.5, spk.rect.1 + spk.rect.3 * 0.5)
+  for _ in 0..<10 {
+    t.frame(ms=16.0)
+  }
+  let laid1 = laid_now()
+  assert_eq_int(laid1 - laid0, 0, "volume_control hover reveal triggers zero layout passes")
+  t.dispose()
+
+  // Sheet exit frame 0: clicking underlying button immediately after closing settings_open must reach it.
+  let under_hits = signals::ref_new(0)
+  settings_open.set(true)
+  let t2 = ui::Tester::tree(fn(root : view::View) {
+    the_root.v = Some(root)
+    ui::set_tree_theme(sf_ui_theme_now)
+    sr_provide_suite(root)
+    let _ = root.box(fn(bg) {
+      bg.grow(view::Live::Is(1.0)).lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::Middle)) |> ignore
+      text_button(bg, fn() { "UNDER_TARGET" }, fn() { under_hits.v += 1 }) |> ignore
+    })
+    settings_dialog(root)
+  }, w=1000.0, h=700.0)
+  t2.frame(ms=200.0)
+  settings_open.set(false)
+  t2.frame(ms=16.0)
+  let btn = t2.get(view::Role::Button, label="UNDER_TARGET")
+  t2.tap(btn.rect.0 + btn.rect.2 * 0.5, btn.rect.1 + btn.rect.3 * 0.5)
+  t2.frame(ms=16.0)
+  assert_eq_int(under_hits.v, 1, "closing sheet must not swallow clicks during exit fade")
+  t2.dispose()
+}
+
+test "fenjue P2: arr_sort_by handles large reverse-ordered arrays accurately" {
+  let xs : Array[Int] = []
+  let mut i = 100
+  while i > 0 {
+    xs.push(i)
+    i -= 1
+  }
+  arr_sort_by(xs, fn(a, b) { if a < b { -1 } else if a > b { 1 } else { 0 } })
+  for idx in 0..<100 {
+    assert_eq_int(xs[idx], idx + 1, "merge sort order at " + idx.to_string())
+  }
 }

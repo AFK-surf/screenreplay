@@ -1,13 +1,8 @@
 import "ui"
 
 fn tone(dark : Int64, light : Int64) -> Int64 {
-  if ui::current_window_id() != 0 {
-    return if is_dark() { dark } else { light }
-  }
-  match (theme_way.v, the_root.v) {
-    (Some(way), Some(root)) => mix(light, dark, way.shown(root))
-    _ => if is_dark() { dark } else { light }
-  }}
+  if is_dark() { dark } else { light }
+}
 
 // Zero alpha while preserving RGB channels for clean fade-ins.
 fn clear(color : Int64) -> Int64 {
@@ -63,12 +58,6 @@ fn ui_accent_faint() -> Int64 {
 
 fn rec_red() -> Int64 {
   tone(0xFF4D4DFFL, 0xE5383BFFL)}
-
-fn danger_ink() -> Int64 {
-  tone(0xFF7D7DFFL, 0xB91C1CFFL)}
-
-fn danger_ground(hover : Double) -> Int64 {
-  mix(tone(0xFF4D4D24L, 0xE5383B1AL), tone(0xFF4D4D38L, 0xE5383B2BL), hover)}
 
 fn warn() -> Int64 {
   tone(0xE5A545FFL, 0x8F4F00FFL)}

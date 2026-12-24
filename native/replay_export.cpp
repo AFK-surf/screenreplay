@@ -1687,7 +1687,6 @@ HRESULT run(Job job, const std::atomic<bool> &stop, std::atomic<double> &told, G
         continue;
       }
       if (is_video && before) {
-        CHECK(offer(before.Get(), part.offset));
         before.Reset();
       }
       const LONGLONG out = part.offset + (ts - part.trim);

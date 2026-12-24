@@ -114,6 +114,13 @@ public final class SegmentStore: @unchecked Sendable {
     )
   }
 
+  public static func isOwnedBufferFile(_ filename: String) -> Bool {
+    let ext = "." + (filename as NSString).pathExtension.lowercased()
+    guard ext == ".mp4" || ext == ".m4a" || sidecars.contains(ext) else { return false }
+    let stem = (filename as NSString).deletingPathExtension
+    return parseStartFromName(stem) != nil
+  }
+
   public static func parseStartFromName(_ name: String) -> Date? {
     guard name.count >= 19 else { return nil }
     let prefix = String(name.prefix(19))

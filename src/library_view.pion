@@ -13,8 +13,9 @@ fn say_library(s : String) -> Unit {
 }
 
 fn clips_read() -> Unit {
-  load_clips()
-  clips_rev.set(clips_rev.untracked() + 1)}
+  if load_clips() {
+    clips_rev.set(clips_rev.untracked() + 1)
+  }}
 
 // Leading pre-roll duration (ms) from MP4 edit list that Media Foundation's reader does not skip.
 fn clip_lead(path : String) -> Double {

@@ -49,8 +49,11 @@ fn sr_provide_suite(root : view::View) -> Unit {
   })
 }
 
-fn sf_set_dark(_dark : Option[Bool]) -> Unit {
-  ()
+fn sf_set_dark(dark : Option[Bool]) -> Unit {
+  match dark {
+    Some(d) => hostapi::set_dark(d)
+    None => ()
+  }
 }
 
 // (the host clears each frame to the theme's bg: ScreenReplay's own ground there, as run_legacy_ctx's set_clear had it)
@@ -290,16 +293,61 @@ fn arr_fold[T, U](xs : Array[T], init : U, f : (U, T) -> U) -> U {
 
 fn arr_sort_by[T](xs : Array[T], cmp : (T, T) -> Int) -> Unit {
   let n = xs.length()
-  let mut i = 1
-  while i < n {
-    let key = xs[i]
-    let mut j = i - 1
-    while j >= 0 && cmp(xs[j], key) > 0 {
-      xs[j + 1] = xs[j]
-      j -= 1
+  if n <= 1 {
+    return
+  }
+  if n <= 16 {
+    let mut i = 1
+    while i < n {
+      let key = xs[i]
+      let mut j = i - 1
+      while j >= 0 && cmp(xs[j], key) > 0 {
+        xs[j + 1] = xs[j]
+        j -= 1
+      }
+      xs[j + 1] = key
+      i += 1
     }
-    xs[j + 1] = key
-    i += 1
+    return
+  }
+  let buf = xs.copy()
+  let mut width = 1
+  while width < n {
+    let mut lo = 0
+    while lo < n {
+      let mid = if lo + width < n { lo + width } else { n }
+      let hi = if lo + width * 2 < n { lo + width * 2 } else { n }
+      let mut i = lo
+      let mut j = mid
+      let mut k = lo
+      while i < mid && j < hi {
+        if cmp(xs[i], xs[j]) <= 0 {
+          buf[k] = xs[i]
+          i += 1
+        } else {
+          buf[k] = xs[j]
+          j += 1
+        }
+        k += 1
+      }
+      while i < mid {
+        buf[k] = xs[i]
+        i += 1
+        k += 1
+      }
+      while j < hi {
+        buf[k] = xs[j]
+        j += 1
+        k += 1
+      }
+      let mut c = lo
+      while c < hi {
+        xs[c] = buf[c]
+        c += 1
+      }
+      lo += width * 2
+    }
+    width *= 2
   }
 }
 
@@ -310,17 +358,6 @@ fn arr_sort_double(xs : Array[Double]) -> Unit {
 }
 
 fn arr_search_str(xs : Array[String], target : String) -> Option[Int] {
-  let mut i = 0
-  while i < xs.length() {
-    if xs[i] == target {
-      return Some(i)
-    }
-    i += 1
-  }
-  None
-}
-
-fn arr_search_double(xs : Array[Double], target : Double) -> Option[Int] {
   let mut i = 0
   while i < xs.length() {
     if xs[i] == target {
