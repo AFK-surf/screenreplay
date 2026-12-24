@@ -51,6 +51,15 @@ footer { border-top: 1px solid var(--hair); padding: 24px 0 36px; color: var(--t
     <h1 data-zh="更新日志" data-en="Changelog">更新日志</h1>
 
     <article class="ver-card">
+      <div class="ver-head"><h2>0.1.36</h2><span>2026-12-24</span></div>
+      <ul>
+        <li data-zh="自定义缓存目录自动隔离至专属 ScreenReplayBuffer 子目录，且自动修剪与手动清空严格校验分段文件归属，杜绝误删用户自定义目录中的其他文件。" data-en="Custom buffer locations are isolated into a dedicated ScreenReplayBuffer subfolder, and automatic pruning and manual purge strictly verify owned segment filenames to prevent deleting unrelated user files.">自定义缓存目录自动隔离至专属 ScreenReplayBuffer 子目录，且自动修剪与手动清空严格校验分段文件归属，杜绝误删用户自定义目录中的其他文件。</li>
+        <li data-zh="加固按应用过滤导出与隐私保障：精确时段导出自动重编并剔除首帧泄露、空交集直接拦截、瞬时保存防覆盖、Windows 同步执行磁盘上限并在隐私窗口排除失败时给出提示。" data-en="Hardened app-filtered exports and privacy guarantees: exact-span filtered clips re-encode cleanly without pre-trim frame leakage, empty intersections are blocked, instant saves use non-colliding paths, Windows enforces the buffer size limit, and capture-exclusion failures surface a warning.">加固按应用过滤导出与隐私保障：精确时段导出自动重编并剔除首帧泄露、空交集直接拦截、瞬时保存防覆盖、Windows 同步执行磁盘上限并在隐私窗口排除失败时给出提示。</li>
+        <li data-zh="优化音量控制零重排展开动效、弹窗退场防误触、切主题原子切换及时间轴二进制查找与索引响应速度。" data-en="Improved volume control with zero-layout expand animation, prevented clicks on exiting sheets, made theme switching atomic, and sped up timeline lookups and clip indexing.">优化音量控制零重排展开动效、弹窗退场防误触、切主题原子切换及时间轴二进制查找与索引响应速度。</li>
+      </ul>
+    </article>
+
+    <article class="ver-card">
       <div class="ver-head"><h2>0.1.35</h2><span>2026-12-23</span></div>
       <ul>
         <li data-zh="全面升级 Pion 与 Invar 底座并迁移至统一 Invar 组件体系，浮层弹窗采用磨砂亚克力质感，替换全套动态 Invar 图标。" data-en="Upgraded Pion and Invar and migrated the replay UI to unified Invar components with frosted acrylic panels and animated Invar icons.">全面升级 Pion 与 Invar 底座并迁移至统一 Invar 组件体系，浮层弹窗采用磨砂亚克力质感，替换全套动态 Invar 图标。</li>

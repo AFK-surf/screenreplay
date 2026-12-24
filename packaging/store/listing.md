@@ -78,7 +78,7 @@ Completely free, every feature, no time limit. If it helps you, you can support 
 
 **Search terms (≤ 7):** screen recorder, instant replay, rewind, screen capture, clip, game recording, background recording
 
-**What's new in this version (0.1.35):** Upgraded the replay UI to unified Invar components with frosted acrylic dialogs and popovers, animated Invar icons, crisp dark switches and segmented controls, centered dock controls, improved "Only this" app filter hover/alignment, pure-Pion GIF playback, and zero idle redraws.
+**What's new in this version (0.1.36):** Isolated custom buffer folders into a dedicated ScreenReplayBuffer subfolder and restricted cleanup strictly to owned recording segments; hardened app-filtered clip export with exact-span re-encoding, empty-intersection blocking, non-overwriting instant saves, and privacy exclusion warnings; plus zero-layout volume animations and faster timeline/index handling.
 
 **Copyright:** © 2026 pengx17 · **Privacy policy URL:** https://screenreplay.hisenxpress.workers.dev/privacy ·
 **Website:** https://screenreplay.hisenxpress.workers.dev · **Support contact:** the site's feedback link.
@@ -122,7 +122,7 @@ ScreenReplay 用显卡的硬件编码器在后台安静地录屏，只保留最�
 
 **搜索词：** 录屏, 即时回放, 回放, 屏幕录制, 剪辑, 游戏录制, 后台录制
 
-**此版本新增内容（0.1.35）：** 全面升级至 Invar 组件与动态图标体系，浮层与弹窗采用磨砂亚克力质感，优化暗色开关与分段控件对比度、底栏居中、应用筛选「只看它」悬停对齐、纯 Pion GIF 播放及静置零重绘。
+**此版本新增内容（0.1.36）：** 自定义缓存目录强制隔离至专属 ScreenReplayBuffer 子目录且仅清理自有分段，杜绝误删用户目录；加固按应用过滤导出（精确时段重编、空交集拦截、防瞬时保存覆盖、隐私排除失败告警）；优化音量条零重排动效、弹窗退场防误触与时间轴检索性能。
 
 ## Screenshots (1920×1080 or larger, English and Chinese sets, fixture recordings only)
 
