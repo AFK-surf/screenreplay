@@ -40,27 +40,6 @@ fn vector(d : String, vw : Double, vh : Double, stroke? : Double) -> pixels::Vec
   }
 }
 
-fn vectors(vw : Double, vh : Double, paths : Array[(String, Double)]) -> pixels::Vector {
-  {
-    w: vw,
-    h: vh,
-    layers: arr_map(paths, fn(p) {
-      let (d, stroke) = p
-      pixels::VectorPath::{
-        d: d,
-        fill: if stroke > 0.0 { 0L } else { 0x000000FFL },
-        stroke: if stroke > 0.0 { 0x000000FFL } else { 0L },
-        width: stroke,
-        even_odd: false,
-        sx: 1.0,
-        sy: 1.0,
-        tx: 0.0,
-        ty: 0.0,
-      }
-    }),
-  }
-}
-
 fn glyph(parent : view::View, name : () -> String, size : Double, ink : () -> Int64) -> Unit {
   sf_icon_node(parent, "", size, view::Live::By(ink), name_now=name) |> ignore
 }

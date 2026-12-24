@@ -309,11 +309,11 @@ static int32_t run_passthrough_concat(const std::string &plan_str, const std::st
     for (const auto &part : parts) {
       if (g_join_stop.load()) return kConcatCancelled;
       NSString *nsPath = [NSString stringWithUTF8String:part.path.c_str()];
-      if (!nsPath) continue;
+      if (!nsPath) return -1004;
       AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:nsPath]
                                               options:@{AVURLAssetPreferPreciseDurationAndTimingKey : @YES}];
       NSArray<AVAssetTrack *> *vTracks = [asset tracksWithMediaType:AVMediaTypeVideo];
-      if (vTracks.count == 0) continue;
+      if (vTracks.count == 0) return -1004;
       AVAssetTrack *vTrack = vTracks.firstObject;
       if (!anyVideo) {
         compVideo.preferredTransform = vTrack.preferredTransform;

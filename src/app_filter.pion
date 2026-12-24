@@ -79,8 +79,27 @@ fn jump_by(by : Double) -> Unit {
   }}
 
 fn filter_skip(p : Double) -> Bool {
-  if app_filter.untracked().is_empty() || clipping.untracked() {
+  if app_filter.untracked().is_empty() {
     return false
+  }
+  if clipping.untracked() {
+    let (a, b) = (clip_a.untracked(), clip_b.untracked())
+    let spans = signals::untracked(fn() { clip_spans(a, b) })
+    if spans.is_empty() {
+      set_playing(false)
+      return true
+    }
+    for sp in spans {
+      if p >= sp.0 && p < sp.1 {
+        return false
+      }
+      if sp.0 > p {
+        seek_to(dmin(sp.1, sp.0 + 1.0))
+        return true
+      }
+    }
+    set_playing(false)
+    return true
   }
   match kept_at(p, 1) {
     Option::Some(q) if q == p => false

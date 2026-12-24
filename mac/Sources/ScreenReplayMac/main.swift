@@ -455,14 +455,27 @@ final class HostCoordinator: NSObject, @unchecked Sendable {
       _ = try? helper.call("record.pause")
       let settings = RecorderSettings.read(from: paths.settingsPath, defaultConsentIfPresent: headlessTest)
       let bufDir = settings.bufferDir.isEmpty ? paths.defaultBuffer : settings.bufferDir
+      var deleted = 0
+      var failed = 0
       if let files = try? FileManager.default.contentsOfDirectory(atPath: bufDir) {
-        for f in files where f.hasSuffix(".mp4") || f.hasSuffix(".json") || f.hasSuffix(".input") || f.hasSuffix(".levels") || f.hasSuffix(".thumbs") {
-          try? FileManager.default.removeItem(atPath: (bufDir as NSString).appendingPathComponent(f))
+        for f in files where SegmentStore.isOwnedBufferFile(f) {
+          let full = (bufDir as NSString).appendingPathComponent(f)
+          do {
+            try FileManager.default.removeItem(atPath: full)
+            if f.lowercased().hasSuffix(".mp4") { deleted += 1 }
+          } catch {
+            if FileManager.default.fileExists(atPath: full) {
+              failed += 1
+            }
+          }
         }
       }
       for sidecar in [paths.appsPath, paths.markersPath, paths.windowsPath] {
         try? FileManager.default.removeItem(atPath: sidecar)
       }
+      let resultPath = (paths.root as NSString).appendingPathComponent("purge.result")
+      let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+      AtomicFile.writeWhole(path: resultPath, text: "{\"at\":\(nowMs),\"deleted\":\(deleted),\"failed\":\(failed)}")
     }
 
     if let pauseReq = consumeRequest("pause.request") {
@@ -730,7 +743,13 @@ final class HostCoordinator: NSObject, @unchecked Sendable {
     let df = DateFormatter()
     df.dateFormat = "yyyy-MM-dd HH-mm-ss"
     let prefix = english ? "Replay" : "回放"
-    let outPath = (outDir as NSString).appendingPathComponent("\(prefix) \(df.string(from: Date())).mp4")
+    let stem = "\(prefix) \(df.string(from: Date()))"
+    var outPath = (outDir as NSString).appendingPathComponent("\(stem).mp4")
+    var suffix = 2
+    while FileManager.default.fileExists(atPath: outPath) {
+      outPath = (outDir as NSString).appendingPathComponent("\(stem) (\(suffix)).mp4")
+      suffix += 1
+    }
 
     if ClipJoiner.saveLast(segments: segs, duration: TimeInterval(settings.lastSeconds), outputPath: outPath) {
       logger.log("instant.saved \(outPath)")

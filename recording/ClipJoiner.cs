@@ -41,7 +41,7 @@ public static class ClipJoiner
             (p.StartUtc - first).Ticks,
             i == 0 ? Math.Max(0, (from - p.StartUtc).Ticks) : 0,
             (long)(p.DurationMs * 10_000))).ToList();
-        var partial = output + ".partial.mp4";
+        var partial = $"{output}.partial.{Environment.ProcessId}.{Guid.NewGuid():N}.mp4";
         var result = Join(plan, partial);
         if (result == 0)
         {

@@ -122,6 +122,8 @@ fn storage_card(parent : view::View) -> Unit {
       match purge_state.get() {
         1 => t("会删除缓冲里的全部录像，已保存的片段不受影响，无法恢复。")
         2 => if has_segs() { t("正在删除…") } else { t("已删除全部录像") }
+        3 => t("没能发送删除请求，请检查目录写入权限")
+        4 => tf("有 {0} 个录像文件未能删除，可能仍被占用", [purge_failed_count.get().to_string()])
         _ => t("已保存的片段不受影响")
       }
     }, fn(c) {
@@ -131,16 +133,16 @@ fn storage_card(parent : view::View) -> Unit {
           1 => {
             text_button(b, fn() { t("取消") }, fn() { purge_state.set(0) }, ghost=true) |> ignore
             text_button(b, fn() { t("删除") }, fn() {
-              rp_write(cstr(pjoin(root_dir(), "purge.request")), "1".to_bytes()) |> ignore
+              purge_failed_count.set(0)
+              purge_req_at.v = rp_now()
+              if rp_write(cstr(pjoin(root_dir(), "purge.request")), "1".to_bytes()) != 1 {
+                purge_state.set(3)
+                return
+              }
               purge_state.set(2)
               purge_now()
               match the_root.v {
-                Some(r) =>
-                  again(r, 3000.0, fn() {
-                    if purge_state.untracked() == 2 {
-                      purge_state.set(0)
-                    }
-                  })
+                Some(r) => follow_purge_result(r, 0)
                 None => ()
               }
             }, danger=true)
@@ -160,6 +162,54 @@ fn storage_card(parent : view::View) -> Unit {
       |> ignore
     })
   })}
+
+fn follow_purge_result(r : view::View, tries : Int) -> Unit {
+  if purge_state.untracked() != 2 {
+    return
+  }
+  let res_path = pjoin(root_dir(), "purge.result")
+  match parse(read_text(res_path)) {
+    Option::Some(Object(o)) => {
+      let at = match o.get("at") { Option::Some(Number(v, _)) => v; _ => 0.0 }
+      let failed = match o.get("failed") { Option::Some(Number(v, _)) => v.to_int(); _ => 0 }
+      if at >= purge_req_at.v - 1000.0 {
+        if failed > 0 {
+          purge_failed_count.set(failed)
+          purged_before.v = 0.0
+          load()
+          purge_state.set(4)
+        } else {
+          again(r, 2000.0, fn() {
+            if purge_state.untracked() == 2 {
+              purge_state.set(0)
+            }
+          })
+        }
+        return
+      }
+    }
+    _ => ()
+  }
+  if tries < 15 {
+    again(r, 250.0, fn() { follow_purge_result(r, tries + 1) })
+  } else {
+    purge_state.set(0)
+  }
+}
+
+fn buffer_subfolder(dir : String) -> String {
+  let clean = str_trim_end_chars(dir, "/\\")
+  if clean == "" {
+    return ""
+  }
+  let lower = str_to_ascii_lower(clean)
+  if lower.ends_with("\\screenreplaybuffer") || lower.ends_with("/screenreplaybuffer") ||
+     lower == "screenreplaybuffer" {
+    clean
+  } else {
+    pjoin(clean, "ScreenReplayBuffer")
+  }
+}
 
 fn nav_item(parent : view::View, i : Int, icon : () -> String, label : () -> String) -> Unit {
   pressable(parent, label, fn() {
@@ -310,7 +360,11 @@ fn settings_page_body(p : view::View, i : Int) -> Unit {
           settings.pause_in_fullscreen = v
         })
         setting_row(g, false, fn() { t("不录 ScreenReplay 自己") }, fn() {
-          t("回放窗口不进录像，录到的是它后面的内容；开着时其他截图、录屏工具也截不到它")
+          if hidden_from_capture.get() && capture_exclude_failed.get() {
+            t("当前系统拒绝了窗口隐身保护，系统截图或第三方录屏仍可能拍到回放窗口")
+          } else {
+            t("回放窗口不进录像，录到的是它后面的内容；开着时其他截图、录屏工具也截不到它")
+          }
         }, fn(c) {
           switch(c, fn() { t("不录 ScreenReplay 自己") }, fn() { hidden_from_capture.get() }, fn(v) {
             hidden_from_capture.set(v)
@@ -448,12 +502,13 @@ fn buffer_place(p : view::View) -> Unit {
         |> ignore
       }, at_once=true)
       text_button(c, fn() { t("更改…") }, fn() {
-        let dir = text_of(rp_pick_folder())
-        if dir == "" {
+        let picked = text_of(rp_pick_folder())
+        if picked == "" {
           return
         }
+        let dir = buffer_subfolder(picked)
         let need = kept_bytes() * 1.2
-        let free = rp_disk_free(cstr(dir))
+        let free = rp_disk_free(cstr(picked))
         if rp_can_write(cstr(dir)) != 1 {
           buffer_note.set(t("这个文件夹写不进去，没有更改"))
         } else if need > 0.0 && free >= 0.0 && free < need {

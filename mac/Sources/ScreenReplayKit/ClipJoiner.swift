@@ -17,8 +17,7 @@ public enum ClipJoiner {
     }
     guard !parts.isEmpty else { return false }
 
-    let partialPath = outputPath + ".partial.mp4"
-    try? FileManager.default.removeItem(atPath: partialPath)
+    let partialPath = "\(outputPath).partial.\(ProcessInfo.processInfo.processIdentifier).\(UUID().uuidString.prefix(8)).mp4"
     let dir = (outputPath as NSString).deletingLastPathComponent
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
 
@@ -82,9 +81,12 @@ public enum ClipJoiner {
         await exportSession.export()
 
         if exportSession.status == .completed {
-          try? FileManager.default.removeItem(atPath: outputPath)
-          try FileManager.default.moveItem(atPath: partialPath, toPath: outputPath)
-          boxLock.withLock { succeeded = true }
+          if !FileManager.default.fileExists(atPath: outputPath) {
+            try FileManager.default.moveItem(atPath: partialPath, toPath: outputPath)
+            boxLock.withLock { succeeded = true }
+          } else {
+            try? FileManager.default.removeItem(atPath: partialPath)
+          }
         } else {
           try? FileManager.default.removeItem(atPath: partialPath)
         }

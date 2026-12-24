@@ -799,8 +799,8 @@ internal sealed class RecorderApp : IDisposable
             }
 
             Directory.CreateDirectory(wanted);
-            var probe = Path.Combine(wanted, ".write-probe");
-            File.WriteAllText(probe, "");
+            var probe = Path.Combine(wanted, $".screenreplay-write-probe-{Environment.ProcessId}-{Guid.NewGuid():N}");
+            using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
             File.Delete(probe);
             return (wanted, "");
         }
@@ -863,20 +863,35 @@ internal sealed class RecorderApp : IDisposable
     private void Purge()
     {
         var count = 0;
+        var failed = 0;
+        var remainingOld = new List<string>();
         foreach (var dir in oldBuffers.Append(paths.Buffer).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
         {
             if (!Directory.Exists(dir))
             {
                 continue;
             }
+            var dirFailed = false;
             foreach (var file in Directory.EnumerateFiles(dir).ToList())
             {
-                var ext = Path.GetExtension(file).ToLowerInvariant();
-                if (ext == ".mp4" || SegmentStore.Sidecars.Contains(ext))
+                if (!SegmentStore.IsOwnedBufferFile(file, includeLegacyAudio: true))
                 {
-                    TryDelete(file);
-                    count += ext == ".mp4" ? 1 : 0;
+                    continue;
                 }
+                var ext = Path.GetExtension(file).ToLowerInvariant();
+                if (TryDelete(file))
+                {
+                    if (ext == ".mp4") count++;
+                }
+                else if (File.Exists(file))
+                {
+                    failed++;
+                    dirFailed = true;
+                }
+            }
+            if (dirFailed && !string.Equals(dir, paths.Buffer, StringComparison.OrdinalIgnoreCase))
+            {
+                remainingOld.Add(dir);
             }
         }
         var thumbs = Path.Combine(paths.Root, "Thumbs");
@@ -899,8 +914,18 @@ internal sealed class RecorderApp : IDisposable
         TryDelete(paths.Markers);
         windows.Clear();
         oldBuffers.Clear();
+        oldBuffers.AddRange(remainingOld);
         WriteBuffers();
-        Log($"purge: {count} segments deleted, as the replay window asked");
+        try
+        {
+            Program.WriteAtomic(
+                Path.Combine(paths.Root, "purge.result"),
+                $"{{\"at\":{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()},\"deleted\":{count},\"failed\":{failed}}}");
+        }
+        catch (IOException)
+        {
+        }
+        Log($"purge: {count} segments deleted, {failed} failed, as the replay window asked");
     }
 
     private void Housekeeping()
@@ -1018,36 +1043,23 @@ internal sealed class RecorderApp : IDisposable
 
         try
         {
+            var limitStores = new List<SegmentStore>();
+            foreach (var dir in oldBuffers)
+            {
+                if (Directory.Exists(dir))
+                {
+                    limitStores.Add(new SegmentStore(dir));
+                }
+            }
+            limitStores.Add(store);
+            const long KeepFree = 10L << 30;
+            var (_, tight) = SegmentStore.PruneToLimitsAcross(limitStores, settings.MaxBytes, DiskFree, KeepFree);
+            diskTight = tight;
+
             var segments = store.List().OrderBy(s => s.StartUtc).ToList();
             if (segments.Count > 0 && (earliestKept is null || segments[0].StartUtc < earliestKept))
             {
                 earliestKept = segments[0].StartUtc;
-            }
-            var sizes = segments.Select(s => s.Bytes).ToList();
-            var total = sizes.Sum();
-            var free = DiskFree();
-            const long KeepFree = 10L << 30;
-            diskTight = free >= 0 && free < KeepFree;
-            for (var i = 0; i < segments.Count - 1; i++)
-            {
-                var low = free >= 0 && free < KeepFree;
-                if (!low)
-                {
-                    break;
-                }
-
-                if (TryDelete(segments[i].Path))
-                {
-                    foreach (var ext in SegmentStore.Sidecars)
-                    {
-                        TryDelete(Path.ChangeExtension(segments[i].Path, ext));
-                    }
-                    total -= sizes[i];
-                    if (free >= 0)
-                    {
-                        free += sizes[i];
-                    }
-                }
             }
 
             var stems = segments.Select(s => Path.GetFileNameWithoutExtension(s.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1064,8 +1076,8 @@ internal sealed class RecorderApp : IDisposable
             }
 
             // Orphan sidecars (.input/.levels/.thumbs/.json, legacy .m4a) and broken .mp4 without .json left behind
-            // in the active buffer folder from earlier crashes/kills: only touch files older than 5 minutes so an
-            // in-flight segment finalization is never disturbed.
+            // in the active buffer folder from earlier crashes/kills: only touch ScreenReplay-owned segment stems
+            // older than 5 minutes so unrelated user files and in-flight segments are never disturbed.
             if (Directory.Exists(paths.Buffer))
             {
                 var orphanCutoff = DateTime.UtcNow.AddMinutes(-5);
@@ -1077,6 +1089,10 @@ internal sealed class RecorderApp : IDisposable
                         continue;
                     }
                     var stem = Path.GetFileNameWithoutExtension(file);
+                    if (!SegmentStore.IsOwnedSegmentStem(stem))
+                    {
+                        continue;
+                    }
                     var isOrphan = false;
                     if (SegmentStore.Sidecars.Contains(ext))
                     {

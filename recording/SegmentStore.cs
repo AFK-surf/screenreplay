@@ -83,6 +83,20 @@ public sealed class SegmentStore(string folder)
         }
     }
 
+    public static bool IsOwnedSegmentStem(string stem) => TryStartOfName(stem, out _);
+
+    public static bool IsOwnedBufferFile(string path, bool includeLegacyAudio = false)
+    {
+        var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        var stem = System.IO.Path.GetFileNameWithoutExtension(path);
+        if (!IsOwnedSegmentStem(stem))
+        {
+            return false;
+        }
+
+        return ext == ".mp4" || Sidecars.Contains(ext) || (includeLegacyAudio && ext == ".m4a");
+    }
+
     public static bool TryStartOfName(string name, out DateTimeOffset start)
     {
         start = default;
@@ -154,6 +168,49 @@ public sealed class SegmentStore(string folder)
         }
 
         return gone;
+    }
+
+    public static (int Deleted, bool DiskTight) PruneToLimitsAcross(
+        IReadOnlyList<SegmentStore> stores,
+        long maxBytes,
+        Func<long> diskFree,
+        long keepFreeBytes = 10L << 30)
+    {
+        var all = new List<(SegmentStore Store, Segment Segment)>();
+        foreach (var store in stores)
+        {
+            foreach (var seg in store.List())
+            {
+                all.Add((store, seg));
+            }
+        }
+
+        all.Sort((a, b) => a.Segment.StartUtc.CompareTo(b.Segment.StartUtc));
+        var total = all.Sum(x => x.Segment.Bytes);
+        var free = diskFree();
+        var initialTight = free >= 0 && free < keepFreeBytes;
+        var deleted = 0;
+        for (var i = 0; i < all.Count - 1; i++)
+        {
+            var overMax = maxBytes > 0 && total > maxBytes;
+            var low = free >= 0 && free < keepFreeBytes;
+            if (!overMax && !low)
+            {
+                break;
+            }
+
+            if (all[i].Store.DeleteSegment(all[i].Segment))
+            {
+                deleted++;
+                total -= all[i].Segment.Bytes;
+                if (free >= 0)
+                {
+                    free += all[i].Segment.Bytes;
+                }
+            }
+        }
+
+        return (deleted, initialTight || (free >= 0 && free < keepFreeBytes));
     }
 
     // The first segment to keep: counting back from the newest, the one whose recorded time reaches the budget is kept.

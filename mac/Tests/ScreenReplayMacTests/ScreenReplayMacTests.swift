@@ -139,6 +139,11 @@ final class ScreenReplayMacTests: XCTestCase {
     XCTAssertTrue(remaining[0].path.contains("new1"))
     XCTAssertFalse(FileManager.default.fileExists(atPath: (bufDir as NSString).appendingPathComponent(oldStem + ".json")))
     XCTAssertFalse(FileManager.default.fileExists(atPath: (bufDir as NSString).appendingPathComponent(oldStem + ".input")))
+    XCTAssertTrue(SegmentStore.isOwnedBufferFile(oldStem + ".mp4"))
+    XCTAssertTrue(SegmentStore.isOwnedBufferFile(oldStem + ".json"))
+    XCTAssertFalse(SegmentStore.isOwnedBufferFile("vacation.mp4"))
+    XCTAssertFalse(SegmentStore.isOwnedBufferFile("package.json"))
+    XCTAssertFalse(SegmentStore.isOwnedBufferFile("voice-memo.m4a"))
   }
 
   func testRefreshProbeStatsMath() {

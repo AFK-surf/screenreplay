@@ -202,8 +202,15 @@ void rp_hide_cursor(void) {
 
 static rp_buf_t rp_utf8(const wchar_t *w) {
   int k = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
-  rp_buf_t out = rp_buf_alloc(k > 0 ? (size_t)(k - 1) : 0);
-  if (out && k > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, (char *)out, k - 1, NULL, NULL);
+  if (k <= 1) return rp_buf_alloc(0);
+  rp_buf_t out = rp_buf_alloc((size_t)(k - 1));
+  if (!out) return NULL;
+  int wrote = WideCharToMultiByte(CP_UTF8, 0, w, -1, (char *)out, k, NULL, NULL);
+  if (wrote <= 0) {
+    rp_buf_set_len(out, 0);
+  } else {
+    rp_buf_set_len(out, (size_t)(wrote - 1));
+  }
   return out;
 }
 

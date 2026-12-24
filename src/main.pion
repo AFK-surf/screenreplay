@@ -725,7 +725,7 @@ fn replay_actions(root : view::View) -> Unit {
     if export_open.untracked() {
       export_now(true)
     } else if clipping.untracked() {
-      if !signals::untracked(cropping) {
+      if !signals::untracked(no_copy) {
         save_clip(copy=true)
       } else {
         open_export()
@@ -951,6 +951,10 @@ pub fn main(world : World) -> Int {
     ui::run("ScreenReplay", tray_window, theme=sf_ui_theme_popup)
     return 0
   }
+  load_prefs()
+  system_light.set(rp_system_light() == 1)
+  system_chinese.set(rp_system_chinese())
+  sf_set_dark(Some(signals::untracked(is_dark)))
   rp_set_bg_rgb(((signals::untracked(c_bg) >> 8) & 0xFFFFFFL).to_int())
   start_hidden()
   hostapi::window_setup(1000.0, 720.0, 1440.0, 900.0, inset=true)

@@ -13,22 +13,39 @@ fn clips_dir() -> String {
     }
   })}
 
-fn load_clips() -> Unit {
-  clip_files.clear()
+fn is_partial_clip_name(name : String) -> Bool {
+  name.contains(".partial.") || name.ends_with(".partial.mp4") || name.ends_with(".partial.gif")
+}
+
+fn load_clips() -> Bool {
+  let next : Array[String] = []
   let names = utf16::decode_utf8_lossy(rp_list_clips(cstr(clips_dir())))
   for name in names.split("\n") {
-    // Clean up orphaned partial exports when no export is running.
-    if name.ends_with(".partial.mp4") || name.ends_with(".partial.gif") {
-      if export_out.untracked() == "" {
-        rp_delete(cstr(pjoin(clips_dir(), name)))
-      }
+    if name == "" || is_partial_clip_name(name) {
       continue
     }
-    if name != "" { clip_files.push(name) }
+    next.push(name)
   }
-  arr_sort_by(clip_files, fn(a, b) { if b < a { -1 } else if b > a { 1 } else { 0 } })
+  arr_sort_by(next, fn(a, b) { if b < a { -1 } else if b > a { 1 } else { 0 } })
+  let mut changed = next.length() != clip_files.length()
+  if !changed {
+    for i, name in next {
+      if name != clip_files[i] {
+        changed = true
+        break
+      }
+    }
+  }
+  if !changed {
+    return false
+  }
+  clip_files.clear()
+  for name in next {
+    clip_files.push(name)
+  }
   clips_gone_forget(clips_dir(), clip_files)
-  library_page.set(imin(library_page.untracked(), imax(0, (clip_files.length() - 1) / clips_per_page)))}
+  library_page.set(imin(library_page.untracked(), imax(0, (clip_files.length() - 1) / clips_per_page)))
+  true}
 
 fn clip_duration(path : String) -> Double {
   match clip_durations.get(path) {

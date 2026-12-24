@@ -339,25 +339,31 @@ static int run_video_export(const ExportJob &job) {
             return;
           }
           if (!vOut) {
-            while (vSegIdx < jobPtr->segs.size() && !vOut) {
+            if (vSegIdx < jobPtr->segs.size()) {
               const auto &seg = jobPtr->segs[vSegIdx];
               NSString *nsPath = [NSString stringWithUTF8String:seg.path.c_str()];
               if (!nsPath) {
-                vSegIdx++;
-                continue;
+                failed->store(true);
+                g_export_fail.store(-2004);
+                finishVideo();
+                return;
               }
               AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:nsPath]
                                                       options:@{AVURLAssetPreferPreciseDurationAndTimingKey : @YES}];
               NSArray<AVAssetTrack *> *vTracks = [asset tracksWithMediaType:AVMediaTypeVideo];
               if (vTracks.count == 0) {
-                vSegIdx++;
-                continue;
+                failed->store(true);
+                g_export_fail.store(-2004);
+                finishVideo();
+                return;
               }
               NSError *rErr = nil;
               AVAssetReader *r = [[AVAssetReader alloc] initWithAsset:asset error:&rErr];
               if (!r || rErr) {
-                vSegIdx++;
-                continue;
+                failed->store(true);
+                g_export_fail.store(rErr ? (int32_t)rErr.code : -2004);
+                finishVideo();
+                return;
               }
               CMTime rangeStart = CMTimeMakeWithSeconds(std::max(0.0, seg.trim_ms) / 1000.0, 60000);
               CMTime rangeDur = CMTimeMakeWithSeconds(std::max(0.001, (seg.end_ms - seg.trim_ms) / 1000.0), 60000);
@@ -371,13 +377,17 @@ static int run_video_export(const ExportJob &job) {
                   [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:vTracks.firstObject outputSettings:vOutAttrs];
               out.alwaysCopiesSampleData = NO;
               if (![r canAddOutput:out]) {
-                vSegIdx++;
-                continue;
+                failed->store(true);
+                g_export_fail.store(-2004);
+                finishVideo();
+                return;
               }
               [r addOutput:out];
               if (![r startReading]) {
-                vSegIdx++;
-                continue;
+                failed->store(true);
+                g_export_fail.store(r.error ? (int32_t)r.error.code : -2004);
+                finishVideo();
+                return;
               }
               vReader = r;
               vOut = out;
@@ -391,6 +401,12 @@ static int run_video_export(const ExportJob &job) {
           const auto &seg = jobPtr->segs[vSegIdx];
           CMSampleBufferRef sb = [vOut copyNextSampleBuffer];
           if (!sb) {
+            if (vReader.status == AVAssetReaderStatusFailed) {
+              failed->store(true);
+              g_export_fail.store(vReader.error ? (int32_t)vReader.error.code : -2005);
+              finishVideo();
+              return;
+            }
             [vReader cancelReading];
             vReader = nil;
             vOut = nil;
@@ -430,9 +446,11 @@ static int run_video_export(const ExportJob &job) {
       }
     }];
 
+    dispatch_queue_t aQueue = nil;
+    void (^finishAudioBlock)(void) = nil;
     if (aInput) {
       dispatch_group_enter(group);
-      dispatch_queue_t aQueue = dispatch_queue_create("dev.pengx17.screenreplay.export.audio", DISPATCH_QUEUE_SERIAL);
+      aQueue = dispatch_queue_create("dev.pengx17.screenreplay.export.audio", DISPATCH_QUEUE_SERIAL);
       __block size_t aSegIdx = 0;
       __block AVAssetReader *aReader = nil;
       __block AVAssetReaderTrackOutput *aOut = nil;
@@ -463,6 +481,7 @@ static int run_video_export(const ExportJob &job) {
         [aInput markAsFinished];
         dispatch_group_leave(group);
       };
+      finishAudioBlock = finishAudio;
 
       [aInput requestMediaDataWhenReadyOnQueue:aQueue usingBlock:^{
         if (aFinished) return;
@@ -608,6 +627,8 @@ static int run_video_export(const ExportJob &job) {
       if (!cancelled_writer && (g_export_cancel.load() || failed->load())) {
         cancelled_writer = true;
         [writer cancelWriting];
+        dispatch_async(vQueue, finishVideo);
+        if (aQueue && finishAudioBlock) dispatch_async(aQueue, finishAudioBlock);
       }
     }
 
@@ -701,20 +722,21 @@ static bool encode_gif_common(const ExportJob &job, bool to_file, std::atomic<bo
     int added = 0;
     const int target_count = to_file ? expected_frames : std::max(1, (expected_frames + stride_frames - 1) / stride_frames);
     CGImageRef last_cg = nullptr;
+    bool seg_error = false;
 
     for (const auto &seg : job.segs) {
-      if (stop_flag.load() || added >= target_count) break;
+      if (stop_flag.load() || added >= target_count || seg_error) break;
       @autoreleasepool {
         NSString *nsPath = [NSString stringWithUTF8String:seg.path.c_str()];
-        if (!nsPath) continue;
+        if (!nsPath) { seg_error = true; break; }
         AVURLAsset *asset = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:nsPath]
                                                 options:@{AVURLAssetPreferPreciseDurationAndTimingKey : @YES}];
         NSArray<AVAssetTrack *> *vTracks = [asset tracksWithMediaType:AVMediaTypeVideo];
-        if (vTracks.count == 0) continue;
+        if (vTracks.count == 0) { seg_error = true; break; }
 
         NSError *rErr = nil;
         AVAssetReader *reader = [[AVAssetReader alloc] initWithAsset:asset error:&rErr];
-        if (!reader || rErr) continue;
+        if (!reader || rErr) { seg_error = true; break; }
         reader.timeRange = CMTimeRangeMake(CMTimeMakeWithSeconds(std::max(0.0, seg.trim_ms) / 1000.0, 60000),
                                            CMTimeMakeWithSeconds((seg.end_ms - seg.trim_ms) / 1000.0, 60000));
         NSDictionary *vOutAttrs = @{
@@ -725,13 +747,16 @@ static bool encode_gif_common(const ExportJob &job, bool to_file, std::atomic<bo
         AVAssetReaderTrackOutput *vOut = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:vTracks.firstObject
                                                                                     outputSettings:vOutAttrs];
         vOut.alwaysCopiesSampleData = NO;
-        if (![reader canAddOutput:vOut]) continue;
+        if (![reader canAddOutput:vOut]) { seg_error = true; break; }
         [reader addOutput:vOut];
-        if (![reader startReading]) continue;
+        if (![reader startReading]) { seg_error = true; break; }
 
         while (!stop_flag.load() && added < target_count) {
           CMSampleBufferRef sb = [vOut copyNextSampleBuffer];
-          if (!sb) break;
+          if (!sb) {
+            if (reader.status == AVAssetReaderStatusFailed) seg_error = true;
+            break;
+          }
           CMTime pts = CMSampleBufferGetPresentationTimeStamp(sb);
           double src_ms = CMTimeGetSeconds(pts) * 1000.0;
           double clip_ms = seg.offset_ms + std::max(0.0, src_ms - seg.trim_ms);
@@ -761,7 +786,8 @@ static bool encode_gif_common(const ExportJob &job, bool to_file, std::atomic<bo
     }
 
     CVPixelBufferRelease(dstBuf);
-    if (stop_flag.load() || added == 0) {
+    if (stop_flag.load() || seg_error || added == 0) {
+      if (seg_error && to_file) g_export_fail.store(-2004);
       if (last_cg) CGImageRelease(last_cg);
       CFRelease(dest);
       if (memData) CFRelease(memData);
