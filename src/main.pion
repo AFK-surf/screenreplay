@@ -1,3 +1,4 @@
+import "invar_icons"
 import "desktop_tokens"
 import "desktop_ui"
 import "hostapi"
@@ -32,7 +33,7 @@ fn refresh(root : view::View, first : Bool) -> Unit {
   if first {
     ask_flush()
     consent_check()
-  } else if rp_window_shown() == 1 && !segs.is_empty() && signals::untracked(recorder_status).1 &&
+  } else if (unsafe { rp_window_shown() }) == 1 && !segs.is_empty() && signals::untracked(recorder_status).1 &&
     rp_now() - (t0() + span()) > 6000.0 {
     // Flush active 30 s segment when >6 s behind so the live timeline stays current.
     ask_flush()
@@ -110,7 +111,7 @@ fn title_bar(parent : view::View) -> Unit {
     let moves = fn(v : view::View) {
       v.presses(view::Live::Is(true)).moves_window(view::Live::Is(true)) |> ignore
       if !mac {
-        v.on_menu(fn(m) { rp_system_menu(m.wx * v.pixel_scale(), m.wy * v.pixel_scale()) }) |> ignore
+        v.on_menu(fn(m) { unsafe { rp_system_menu(m.wx * v.pixel_scale(), m.wy * v.pixel_scale()) } }) |> ignore
       }
     }
     // Measure both sides post-layout and lock min_width so center stays centered without overlap.
@@ -344,7 +345,7 @@ fn picture(parent : view::View) -> Unit {
         b.show(fn() { !awaiting_first_show.get() }, fn(e) {
           desktop_ui::EmptyState(
             e,
-            glyph="monitor",
+            glyph=invar_icons::monitor(),
             title=fn() { t("还没有录像") },
             description=fn() { t("后台录制开始后，最近的录像会出现在这里") },
           )
@@ -359,7 +360,7 @@ fn picture(parent : view::View) -> Unit {
   |> ignore}
 
 fn set_full_screen(on : Bool) -> Unit {
-  full_screen.set(rp_fullscreen(if on { 1 } else { 0 }) == 1)}
+  full_screen.set(unsafe { rp_fullscreen(if on { 1 } else { 0 }) } == 1)}
 
 fn controls(parent : view::View) -> Unit {
   parent.box(fn(row) {
@@ -553,7 +554,7 @@ fn speed_key(parent : view::View, now? : () -> Double, set? : (Double) -> Unit, 
       }
     }, weight=500)
     |> ignore
-    desktop_ui::Glyph(b, name="chevron-down", size=12.0, ink_by=fn() {
+    desktop_ui::Glyph(b, name=invar_icons::chevron_down(), size=12.0, ink_by=fn() {
       if strong() {
         ui_on_accent()
       } else if stage {
@@ -597,9 +598,9 @@ fn zoom_key(parent : view::View) -> Unit {
     .ground(view::Live::By(fn() { mix(clear(c_hover()), c_hover(), hand.shown(b)) }))
     .laid_nowhere(view::Live::By(fn() { !has_segs() }))
     |> ignore
-    desktop_ui::Glyph(b, name="search", size=14.0, ink_by=ink) |> ignore
+    desktop_ui::Glyph(b, name=invar_icons::search(), size=14.0, ink_by=ink) |> ignore
     words(b, fn() { view_len_words(view_len()) }, 12.0, ink, weight=500) |> ignore
-    desktop_ui::Glyph(b, name="chevron-down", size=12.0, ink_by=ink) |> ignore
+    desktop_ui::Glyph(b, name=invar_icons::chevron_down(), size=12.0, ink_by=ink) |> ignore
   })
   tip(k, zoom_tip)
   key.v = Some(k)}
@@ -746,7 +747,7 @@ fn replay_actions(root : view::View) -> Unit {
         consent_open.set(false)
       } else if is_mac() {
         if resident() {
-          rp_tray_hide()
+          unsafe { rp_tray_hide() }
         } else {
           hostapi::exit(0)
         }
@@ -761,8 +762,8 @@ fn replay_actions(root : view::View) -> Unit {
       }
     } else if export_open.untracked() {
       if export_out.untracked() != "" {
-        rp_export_cancel()
-        rp_concat_cancel()
+        unsafe { rp_export_cancel() }
+        unsafe { rp_concat_cancel() }
       } else {
         export_open.set(false)
       }
@@ -915,19 +916,19 @@ fn make_window(root : view::View) -> Unit {
   if hidden_unshown() {
     awaiting_first_show.set(true)
   }
-  root.reacts(fn() { ((c_bg() >> 8) & 0xFFFFFFL).to_int() }, fn(rgb) { rp_set_bg_rgb(rgb) })
+  root.reacts(fn() { ((c_bg() >> 8) & 0xFFFFFFL).to_int() }, fn(rgb) { unsafe { rp_set_bg_rgb(rgb) } })
   root.at_moment(now() + 1.0, fn() {
     // Started hidden/cloaked by recorder: defer folder load/decode until first real show (resident.pion).
     if hidden_unshown() {
       first_show_waits.v = Some(root)
       stay_resident(root)
-      rp_alt_arrows() |> ignore
-      rp_resident_primed()
+      unsafe { rp_alt_arrows() } |> ignore
+      unsafe { rp_resident_primed() }
       return
     }
     refresh(root, true)
     stay_resident(root)
-    rp_alt_arrows() |> ignore
+    unsafe { rp_alt_arrows() } |> ignore
     load_clips()
   })
   |> ignore}
@@ -940,22 +941,18 @@ pub fn main(world : World) -> Int {
   }
   sf_set_shortcuts(shortcut_words)
   if note_mode() != "" {
-    rp_start_hidden()
-    hostapi::window_setup(note_w, note_h(), note_w, note_h(), inset=true)
-    ui::run("ScreenReplay", note_window, theme=sf_ui_theme_popup)
+    run_popup(true)
     return 0
   }
   if tray_mode() {
-    rp_start_hidden()
-    hostapi::window_setup(tray_w, tray_h, tray_w, tray_h, inset=true)
-    ui::run("ScreenReplay", tray_window, theme=sf_ui_theme_popup)
+    run_popup(false)
     return 0
   }
   load_prefs()
-  system_light.set(rp_system_light() == 1)
+  system_light.set(unsafe { rp_system_light() } == 1)
   system_chinese.set(rp_system_chinese())
   sf_set_dark(Some(signals::untracked(is_dark)))
-  rp_set_bg_rgb(((signals::untracked(c_bg) >> 8) & 0xFFFFFFL).to_int())
+  unsafe { rp_set_bg_rgb(((signals::untracked(c_bg) >> 8) & 0xFFFFFFL).to_int()) }
   start_hidden()
   hostapi::window_setup(1000.0, 720.0, 1440.0, 900.0, inset=true)
   ui::run("ScreenReplay", make_window, theme=sf_ui_theme_main)

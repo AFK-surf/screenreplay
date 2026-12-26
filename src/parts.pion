@@ -132,7 +132,7 @@ fn icon_button(
       disabled~,
       mark=fn(at, d, ink) {
         let gsize = if size < d { size } else { d }
-        at.pick(fn() { sr_icon_name(name()) }, fn(s, n) {
+        at.pick(fn() { sr_icon(name()) }, fn(s, n) {
           desktop_ui::AnimatedGlyph(
             s,
             name=n,
@@ -252,7 +252,7 @@ fn capsule_rule(parent : view::View) -> Unit {
 fn solid_icon_button(parent : view::View, icon : String, label : () -> String, press : () -> Unit) -> view::View {
   desktop_ui::IconButton(
     parent,
-    icon=sr_icon_name(icon),
+    icon=sr_icon(icon),
     label~,
     on_press=fn() {
       region_let_go()
@@ -295,7 +295,7 @@ fn text_button(
     press()
   }
   if icon != "" {
-    let resolved = sr_icon_name(icon)
+    let resolved = sr_icon(icon)
     desktop_ui::Button(
       parent,
       label~,
@@ -331,7 +331,7 @@ fn solid_button(parent : view::View, label : () -> String, press : () -> Unit, i
     press()
   }
   if icon != "" {
-    let resolved = sr_icon_name(icon)
+    let resolved = sr_icon(icon)
     desktop_ui::Button(
       parent,
       label~,

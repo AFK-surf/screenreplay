@@ -869,7 +869,7 @@ fn Deck::close(self : Deck) -> Unit {
   self.scrub_at = -1.0
   self.sound_stop()
   if self.sound.dec != 0 {
-    rp_aac_close(self.sound.dec)
+    unsafe { rp_aac_close(self.sound.dec) }
     self.sound.dec = 0
   }
   match self.stream {
@@ -885,7 +885,7 @@ fn Deck::rest(self : Deck) -> Unit {
   self.scrub_frames = 0
   self.sound_stop()
   if self.sound.dec != 0 {
-    rp_aac_close(self.sound.dec)
+    unsafe { rp_aac_close(self.sound.dec) }
     self.sound.dec = 0
     self.sound.asc = "".to_bytes()
   }
@@ -909,7 +909,7 @@ fn Deck::sound_stop(self : Deck) -> Unit {
   }
   s.on = false
   if s.ts != 0 {
-    rp_ts_close(s.ts)
+    unsafe { rp_ts_close(s.ts) }
     s.ts = 0
   }}
 
@@ -945,10 +945,10 @@ fn Deck::sound_start(self : Deck, at : Double) -> Unit {
   s.ends = -1.0
   s.rate = rate
   if rate != 1.0 {
-    s.ts = rp_ts_open(rate)
+    s.ts = unsafe { rp_ts_open(rate) }
   }
   // Offset first anchor by WSOLA stretcher latency.
-  let first = if s.ts != 0 { rp_ts_lag(s.ts) / rate } else { 0.0 }
+  let first = if s.ts != 0 { unsafe { rp_ts_lag(s.ts) } / rate } else { 0.0 }
   s.anchors.clear()
   s.anchors.push((first, (self.start)(i) + sample_ms(t, from) + skip_ms))
   s.on = true
@@ -958,11 +958,11 @@ fn Deck::sound_start(self : Deck, at : Double) -> Unit {
 fn Deck::sound_decoder(self : Deck, t : Mp4Track) -> Bool {
   let s = self.sound
   if s.dec != 0 && bytes_eq(s.asc, t.config) {
-    rp_aac_reset(s.dec)
+    unsafe { rp_aac_reset(s.dec) }
     return true
   }
   if s.dec != 0 {
-    rp_aac_close(s.dec)
+    unsafe { rp_aac_close(s.dec) }
   }
   s.dec = rp_aac_open(t.config, t.rate, imax(1, t.channels))
   s.asc = t.config
@@ -1034,7 +1034,7 @@ fn Deck::sound_more(self : Deck) -> Bool {
   // Skip negative-PTS AAC priming samples.
   let first = sample_ms(n, 0)
   s.skip = s.skip + (dmax(0.0, -first) * 48.0).round().to_int()
-  let lag = if s.ts != 0 { rp_ts_lag(s.ts) / s.rate } else { 0.0 }
+  let lag = if s.ts != 0 { unsafe { rp_ts_lag(s.ts) } / s.rate } else { 0.0 }
   s.anchors.push((s.sent + (s.fill / 4).to_double() + lag, (self.start)(i) + dmax(0.0, first)))
   s.seg = i
   s.path = path

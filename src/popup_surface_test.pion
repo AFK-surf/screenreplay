@@ -1,0 +1,52 @@
+import "ui"
+
+fn popup_contains(hits : Array[(Double, Double, Double, Double)], x : Double, y : Double) -> Bool {
+  for r in hits {
+    if x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3 { return true }
+  }
+  false
+}
+
+test "tray and save cards clip the backdrop and hits to the changing card" {
+  let t = ui::Tester::tree(fn(_) { () }, platform=3, windows_beside=true)
+  ui::set_window_tree(fn(wid, _) { fn(root) { popup_surface(root, wid) |> ignore } })
+  for role in ["tray", "note"] {
+    let tray = role == "tray"
+    let w = if tray { tray_w } else { note_w }
+    let heights = if tray { [tray_h, 336.0, 304.0] } else { [note_line_h, note_clip_h] }
+    let spec = popup_spec(role, "Test", w, heights[0], w, heights[0])
+    debug_assert(spec.contains("\"clear\":true") && !spec.contains("cornerRadius"), "transparent outer window")
+    let wid = ui::window_open_here(spec)
+    t.set_window_backdrop_supported(true)
+    for h in heights {
+      t.set_window_beside_size(wid, w + 2.0 * popup_pad, h + 2.0 * popup_pad)
+      t.frame(ms=16.0)
+      let rect = (popup_pad, popup_pad, w, h, popup_radius)
+      debug_assert(t.window_backdrop_rect(wid=wid) == Some(rect), "clip \{role} \{h}")
+      debug_assert(t.window_backdrop_rect().is_none(), "never affect the viewer")
+      let hits = t.window_hit_rects(wid)
+      debug_assert(!popup_contains(hits, 31.5, 60.0) && !popup_contains(hits, 32.5, 32.5), "halo and corner")
+      debug_assert(popup_contains(hits, 50.0, 50.0) && !popup_contains(hits, 50.0, 33.0 + h), "card only")
+      t.in_window(wid, fn() {
+        let mut layers = 0
+        for inst in t.drawn_instances() {
+          if inst[5] == 2.0 && inst[12] == 1.0 { layers += 1 }
+        }
+        debug_assert(layers == 2, "two outside shadows")
+        t.assert_shadow_clip(sigma=3.0, include_viewport=true, label=role)
+      })
+    }
+    t.set_window_backdrop_supported(false)
+    t.frame(ms=16.0)
+    t.in_window(wid, fn() {
+      let mut solid = false
+      for r in t.drawn_rect_corners() {
+        if r.2 == w && (r.4 & 0xFFL) == 0xFFL { solid = true }
+      }
+      debug_assert(solid, "opaque when transparency disappears")
+    })
+    ui::window_close_here(wid)
+    t.frame(ms=16.0)
+  }
+  t.dispose()
+}

@@ -1,6 +1,6 @@
 
 fn is_mac() -> Bool {
-  rp_is_mac() != 0}
+  unsafe { rp_is_mac() } != 0}
 
 fn path_sep() -> String {
   if is_mac() {

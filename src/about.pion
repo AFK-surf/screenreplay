@@ -1,9 +1,10 @@
+import "invar_icons"
 import "codec"
 import "desktop_ui"
 import "signals"
 import "view"
 
-let app_version : String = "0.1.37"
+let app_version : String = "0.1.38"
 
 pub struct UpdateStatus {
   state : String
@@ -43,13 +44,13 @@ fn update_status() -> UpdateStatus {
   read_update_status()}
 
 fn update_watch(root : view::View) -> Unit {
-  if signals::untracked(fn() { settings_open.get() && settings_page.get() == 5 }) && (is_mac() || rp_packaged() != 1) {
+  if signals::untracked(fn() { settings_open.get() && settings_page.get() == 5 }) && (is_mac() || unsafe { rp_packaged() } != 1) {
     update_rev.set(update_rev.untracked() + 1)
   }
   again(root, 400.0, fn() { update_watch(root) })}
 
 fn update_note_words() -> String {
-  if !is_mac() && rp_packaged() == 1 {
+  if !is_mac() && (unsafe { rp_packaged() }) == 1 {
     return t("通过 Microsoft Store 自动更新")
   }
   let st = update_status()
@@ -72,7 +73,7 @@ fn update_note_words() -> String {
         _ => t("检查或下载更新失败，请检查网络")
       }
     _ =>
-      if rp_install_kind() == 1 {
+      if (unsafe { rp_install_kind() }) == 1 {
         tf("当前版本 {0}", [app_version])
       } else {
         tf("当前版本 {0} · 便携/开发构建", [app_version])
@@ -142,7 +143,7 @@ fn diagnostics_text() -> String {
     "Sound mux trouble: " + (if info.audio_trouble == "" { "none" } else { info.audio_trouble }),
   ]
   if !is_mac() {
-    lines.push("Store install: " + (if rp_packaged() == 1 { "yes" } else { "no" }))
+    lines.push("Store install: " + (if (unsafe { rp_packaged() }) == 1 { "yes" } else { "no" }))
   }
   lines.push(
     signals::untracked(fn() {
@@ -187,12 +188,12 @@ fn link_row(parent : view::View, first : Bool, icon : String, label : () -> Stri
       })
       |> ignore
     } else {
-      desktop_ui::AnimatedGlyph(b, name=sr_icon_name(icon), size=16.0, done=fn() { done.get() }, brisk=true, ink=desktop_ui::Ink::Secondary) |> ignore
+      desktop_ui::AnimatedGlyph(b, name=sr_icon(icon), size=16.0, done=fn() { done.get() }, brisk=true, ink=desktop_ui::Ink::Secondary) |> ignore
     }
     words(b, label, 13.0, ui_text) |> ignore
     words(b, note, 12.0, ui_subtle) |> ignore
     spring(b)
-    desktop_ui::AnimatedGlyph(b, name=if external { "external-link" } else { "chevron-right" }, size=14.0, done=fn() { done.get() }, brisk=true, ink=desktop_ui::Ink::Tertiary) |> ignore
+    desktop_ui::AnimatedGlyph(b, name=if external { invar_icons::external_link() } else { invar_icons::chevron_right() }, size=14.0, done=fn() { done.get() }, brisk=true, ink=desktop_ui::Ink::Tertiary) |> ignore
   })
   |> ignore
 }
@@ -237,9 +238,9 @@ fn about_page(p : view::View) -> Unit {
         if b != "" {
           words(r, fn() { tf("构建 {0}", [b]) }, 12.0, ui_subtle) |> ignore
         }
-        if rp_install_kind() == 0 {
+        if (unsafe { rp_install_kind() }) == 0 {
           words(r, fn() { t("开发构建") }, 12.0, ui_subtle) |> ignore
-        } else if !is_mac() && rp_packaged() == 1 {
+        } else if !is_mac() && (unsafe { rp_packaged() }) == 1 {
           words(r, fn() { t("通过 Microsoft Store 自动更新") }, 12.0, ui_subtle) |> ignore
         }
       })
@@ -248,7 +249,7 @@ fn about_page(p : view::View) -> Unit {
     |> ignore
   })
   |> ignore
-  if is_mac() || rp_packaged() != 1 {
+  if is_mac() || (unsafe { rp_packaged() }) != 1 {
     desktop_ui::WellGroup(p, children=fn(card) {
       setting_row(card, true, fn() { t("版本更新") }, update_note_words, fn(c) {
         c.row(view::Live::Is(true)).gap(view::Live::Is(6.0)).lines_up(view::Live::Is(Some(view::Along::Middle))) |> ignore
@@ -266,7 +267,7 @@ fn about_page(p : view::View) -> Unit {
         }) |> ignore
         text_button(c, update_action_words, update_action_pressed, small=true, disabled=busy) |> ignore
       })
-      if rp_install_kind() == 1 {
+      if (unsafe { rp_install_kind() }) == 1 {
         toggle_row(card, false, fn() { t("自动更新") }, fn() { t("每天检查一次，空闲时在后台静默下载并更新") }, fn() { sets().auto_update }, fn(v) {
           settings.auto_update = v
         })

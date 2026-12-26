@@ -15,8 +15,8 @@ fn tray_height_for(code : String) -> Double {
   }}
 
 fn tray_do(command : Int) -> Unit {
-  rp_tray_tell(command) |> ignore
-  rp_tray_hide()}
+  unsafe { rp_tray_tell(command) } |> ignore
+  unsafe { rp_tray_hide() }}
 
 fn tray_item(parent : view::View, label : () -> String, keys : () -> String, press : () -> Unit, strong? : Bool) -> Unit {
   let strong = match strong { Some(__mbt_v) => __mbt_v, None => false }
@@ -120,15 +120,15 @@ fn tray_popup_window(wid : Int, root : view::View) -> Unit {
   root.tree.hand_over_presses(false)
   ui::set_tree_theme(sf_ui_theme_popup)
   sr_provide_suite(root)
-  root.ground(view::Live::By(c_s2)).pad(view::Live::Is(4.0)) |> ignore
+  let surface = popup_surface(root, ui::current_window_id()).pad(view::Live::Is(4.0))
   root.reacts(recorder_code, fn(code) {
     let (px, py) = inproc_tray_pos.v
-    rp_style_tray_win(wid, tray_w, tray_height_for(code), px, py) |> ignore
+    unsafe { rp_style_tray_win(wid, tray_w, tray_height_for(code), px, py) } |> ignore
   })
   let look = fn() -> Unit { __mbt_local_tray_popup_window_look_13(root, wid) }
   again(root, 1000.0, look)
-  tray_content(root, fn(cmd) {
-    rp_tray_tell(cmd) |> ignore
+  tray_content(surface, fn(cmd) {
+    unsafe { rp_tray_tell(cmd) } |> ignore
     ui::window_close_here(wid)
   })}
 
@@ -141,13 +141,13 @@ fn tray_window(root : view::View) -> Unit {
   ask_system(root)
   keep_theme(root)
   load_settings()
-  root.ground(view::Live::By(c_s2)).pad(view::Live::Is(4.0)) |> ignore
+  let surface = popup_surface(root, ui::current_window_id()).pad(view::Live::Is(4.0))
   // Defer tray window styling 1 ms until the native window exists and GPU device is primed.
-  root.at_moment(now() + 1.0, fn() { rp_tray_window(tray_w, tray_height_for(signals::untracked(recorder_code))) |> ignore }) |> ignore
-  root.reacts(recorder_code, fn(code) { rp_tray_window(tray_w, tray_height_for(code)) |> ignore })
+  root.at_moment(now() + 1.0, fn() { unsafe { rp_tray_window(tray_w, tray_height_for(signals::untracked(recorder_code))) } |> ignore }) |> ignore
+  root.reacts(recorder_code, fn(code) { unsafe { rp_tray_window(tray_w, tray_height_for(code)) } |> ignore })
   let look = fn() -> Unit { __mbt_local_tray_window_look_14(root) }
   __mbt_local_tray_window_look_14(root)
-  tray_content(root, tray_do)}
+  tray_content(surface, tray_do)}
 fn __mbt_local_tray_popup_window_look_13(root : view::View, wid : Int) -> Unit {
     if inproc_tray_wid.v == wid {
       status_rev.set(status_rev.untracked() + 1)
@@ -156,7 +156,7 @@ fn __mbt_local_tray_popup_window_look_13(root : view::View, wid : Int) -> Unit {
   }
 
 fn __mbt_local_tray_window_look_14(root : view::View) -> Unit {
-    if rp_window_shown() == 1 {
+    if ui::window_visible_of(ui::current_window_id()) {
       status_rev.set(status_rev.untracked() + 1)
     }
     again(root, 1000.0, fn() { __mbt_local_tray_window_look_14(root) })

@@ -510,6 +510,8 @@ int32_t rp_window_turns(void) {
   return (int32_t)(((rp_hides & 0x7FFF) << 16) | (rp_shows & 0xFFFF));
 }
 
+extern void *mb_app_hwnd_now(void);
+
 int32_t rp_window_shown(void) {
   HWND h = (HWND)mb_app_hwnd();
   return h && IsWindowVisible(h) && !rp_priming && !rp_hiding ? 1 : 0;
@@ -634,6 +636,27 @@ rp_buf_t rp_pick_folder(void) {
   return rp_bytes(out, n > 1 ? n - 1 : 0);
 }
 
+// Keep the tray anchor and notification margin relative to the card, in device pixels.
+enum { RP_POPUP_PAD = 32, RP_POPUP_RADIUS = 12 };
+
+static void rp_position_popup(HWND h, int x, int y, int w, int height, int dpi, UINT flags) {
+  int pad = MulDiv(RP_POPUP_PAD, dpi, 96);
+  SetWindowPos(h, HWND_TOPMOST, x - pad, y - pad, w + 2 * pad, height + 2 * pad, flags);
+}
+
+static int rp_outside_tray(HWND h, POINT pt) {
+  RECT r;
+  if (!IsWindowVisible(h) || !GetWindowRect(h, &r)) return 0;
+  int dpi = GetDpiForWindow(h);
+  int pad = MulDiv(RP_POPUP_PAD, dpi, 96);
+  InflateRect(&r, -pad, -pad);
+  if (!PtInRect(&r, pt)) return 1;
+  int radius = MulDiv(RP_POPUP_RADIUS, dpi, 96);
+  int dx = max(0, max(r.left + radius - pt.x, pt.x - (r.right - radius)));
+  int dy = max(0, max(r.top + radius - pt.y, pt.y - (r.bottom - radius)));
+  return dx * dx + dy * dy > radius * radius;
+}
+
 static WNDPROC rp_tray_prev;
 static HHOOK rp_tray_mouse;
 static HWND rp_tray_hwnd;
@@ -643,8 +666,7 @@ static int rp_tray_priming, rp_tray_asked;
 static LRESULT CALLBACK rp_tray_mouse_proc(int code, WPARAM wp, LPARAM lp) {
   if (code == HC_ACTION && (wp == WM_LBUTTONDOWN || wp == WM_RBUTTONDOWN || wp == WM_MBUTTONDOWN) && rp_tray_hwnd) {
     MSLLHOOKSTRUCT *m = (MSLLHOOKSTRUCT *)lp;
-    RECT r;
-    if (IsWindowVisible(rp_tray_hwnd) && GetWindowRect(rp_tray_hwnd, &r) && !PtInRect(&r, m->pt))
+    if (rp_outside_tray(rp_tray_hwnd, m->pt))
       ShowWindow(rp_tray_hwnd, SW_HIDE);
   }
   return CallNextHookEx(rp_tray_mouse, code, wp, lp);
@@ -680,11 +702,11 @@ static VOID CALLBACK rp_tray_primed_timer(HWND h, UINT msg, UINT_PTR id, DWORD a
 }
 
 int32_t rp_tray_window(double w_pt, double h_pt) {
-  HWND h = (HWND)mb_app_hwnd();
+  HWND h = (HWND)mb_app_hwnd_now();
   if (!h) return 0;
   if (rp_tray_prev) {
     int dpi = (int)GetDpiForWindow(h);
-    SetWindowPos(h, NULL, 0, 0, (int)(w_pt * dpi / 96.0 + 0.5), (int)(h_pt * dpi / 96.0 + 0.5),
+    SetWindowPos(h, NULL, 0, 0, (int)((w_pt + 2 * RP_POPUP_PAD) * dpi / 96.0 + 0.5), (int)((h_pt + 2 * RP_POPUP_PAD) * dpi / 96.0 + 0.5),
                  SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER);
     return 1;
   }
@@ -693,12 +715,9 @@ int32_t rp_tray_window(double w_pt, double h_pt) {
   SetWindowLongPtrW(h, GWL_STYLE, style | WS_POPUP);
   LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
   SetWindowLongPtrW(h, GWL_EXSTYLE, (ex & ~(LONG_PTR)WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
-  // DWMWA_WINDOW_CORNER_PREFERENCE: DWMWCP_ROUND
-  DWORD corner = 2;
-  DwmSetWindowAttribute(h, 33, &corner, sizeof(corner));
   // Re-apply client size after stripping window frame so margins stay symmetric.
   int dpi = (int)GetDpiForWindow(h);
-  SetWindowPos(h, HWND_TOPMOST, 0, 0, (int)(w_pt * dpi / 96.0 + 0.5), (int)(h_pt * dpi / 96.0 + 0.5),
+  SetWindowPos(h, HWND_TOPMOST, 0, 0, (int)((w_pt + 2 * RP_POPUP_PAD) * dpi / 96.0 + 0.5), (int)((h_pt + 2 * RP_POPUP_PAD) * dpi / 96.0 + 0.5),
                SWP_NOMOVE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
   rp_tray_hwnd = h;
   rp_tray_prev = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)rp_tray_proc);
@@ -736,7 +755,7 @@ static LRESULT CALLBACK rp_note_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 int32_t rp_note_window(double w_pt, double h_pt, int32_t cloaked) {
-  HWND h = (HWND)mb_app_hwnd();
+  HWND h = (HWND)mb_app_hwnd_now();
   if (!h) return 0;
   if (!rp_note_prev) rp_note_prev = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)rp_note_proc);
   LONG_PTR style = GetWindowLongPtrW(h, GWL_STYLE);
@@ -744,8 +763,6 @@ int32_t rp_note_window(double w_pt, double h_pt, int32_t cloaked) {
   SetWindowLongPtrW(h, GWL_STYLE, style | WS_POPUP);
   LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
   SetWindowLongPtrW(h, GWL_EXSTYLE, (ex & ~(LONG_PTR)WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE);
-  DWORD corner = 2;
-  DwmSetWindowAttribute(h, 33, &corner, sizeof(corner));
   BOOL cloak = TRUE;
   if (cloaked) DwmSetWindowAttribute(h, 13, &cloak, sizeof(cloak));
   RECT work;
@@ -753,18 +770,18 @@ int32_t rp_note_window(double w_pt, double h_pt, int32_t cloaked) {
   int dpi = (int)GetDpiForWindow(h);
   int w = (int)(w_pt * dpi / 96.0 + 0.5), hh = (int)(h_pt * dpi / 96.0 + 0.5);
   int margin = MulDiv(12, dpi, 96);
-  SetWindowPos(h, HWND_TOPMOST, work.right - w - margin, work.bottom - hh - margin, w, hh,
+  rp_position_popup(h, work.right - w - margin, work.bottom - hh - margin, w, hh, dpi,
                SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED);
   return 1;
 }
 
 void rp_note_hide(void) {
-  HWND h = (HWND)mb_app_hwnd();
+  HWND h = (HWND)mb_app_hwnd_now();
   if (h) ShowWindow(h, SW_HIDE);
 }
 
 void rp_note_reveal(void) {
-  HWND h = (HWND)mb_app_hwnd();
+  HWND h = (HWND)mb_app_hwnd_now();
   if (!h) return;
   // Keep cloaked in test runs (captured via PrintWindow).
   wchar_t v[4];
@@ -774,7 +791,7 @@ void rp_note_reveal(void) {
 }
 
 void rp_tray_hide(void) {
-  HWND h = (HWND)mb_app_hwnd();
+  HWND h = (HWND)mb_app_hwnd_now();
   if (h) ShowWindow(h, SW_HIDE);
 }
 
@@ -846,8 +863,7 @@ void rp_prepare_popup(int32_t kind) {
 static LRESULT CALLBACK rp_sub_tray_mouse_proc(int code, WPARAM wp, LPARAM lp) {
   if (code == HC_ACTION && (wp == WM_LBUTTONDOWN || wp == WM_RBUTTONDOWN || wp == WM_MBUTTONDOWN) && rp_sub_tray_hwnd) {
     MSLLHOOKSTRUCT *m = (MSLLHOOKSTRUCT *)lp;
-    RECT r;
-    if (IsWindowVisible(rp_sub_tray_hwnd) && GetWindowRect(rp_sub_tray_hwnd, &r) && !PtInRect(&r, m->pt))
+    if (rp_outside_tray(rp_sub_tray_hwnd, m->pt))
       PostMessageW(rp_sub_tray_hwnd, WM_CLOSE, 0, 0);
   }
   return CallNextHookEx(rp_sub_tray_mouse, code, wp, lp);
@@ -888,8 +904,6 @@ int32_t rp_style_tray_win(int32_t wid, double w_pt, double h_pt, int32_t px, int
   SetWindowLongPtrW(h, GWL_STYLE, style);
   LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
   SetWindowLongPtrW(h, GWL_EXSTYLE, (ex & ~(LONG_PTR)WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
-  DWORD corner = 2;
-  DwmSetWindowAttribute(h, 33, &corner, sizeof(corner));
   int dpi = (int)GetDpiForWindow(h);
   int w = (int)(w_pt * dpi / 96.0 + 0.5);
   int hh = (int)(h_pt * dpi / 96.0 + 0.5);
@@ -914,7 +928,7 @@ int32_t rp_style_tray_win(int32_t wid, double w_pt, double h_pt, int32_t px, int
   if (!rp_sub_tray_mouse) {
     rp_sub_tray_mouse = SetWindowsHookExW(WH_MOUSE_LL, rp_sub_tray_mouse_proc, GetModuleHandleW(NULL), 0);
   }
-  SetWindowPos(h, HWND_TOPMOST, left, top, w, hh, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+  rp_position_popup(h, left, top, w, hh, dpi, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
   SetForegroundWindow(h);
   return 1;
 }
@@ -927,8 +941,6 @@ int32_t rp_style_note_win(int32_t wid, double w_pt, double h_pt) {
   SetWindowLongPtrW(h, GWL_STYLE, style);
   LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
   SetWindowLongPtrW(h, GWL_EXSTYLE, (ex & ~(LONG_PTR)WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE);
-  DWORD corner = 2;
-  DwmSetWindowAttribute(h, 33, &corner, sizeof(corner));
   if (rp_sub_note_hwnd != h) {
     rp_sub_note_hwnd = h;
     rp_sub_note_prev = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)rp_sub_note_proc);
@@ -939,7 +951,7 @@ int32_t rp_style_note_win(int32_t wid, double w_pt, double h_pt) {
   int w = (int)(w_pt * dpi / 96.0 + 0.5);
   int hh = (int)(h_pt * dpi / 96.0 + 0.5);
   int margin = MulDiv(12, dpi, 96);
-  SetWindowPos(h, HWND_TOPMOST, work.right - w - margin, work.bottom - hh - margin, w, hh,
+  rp_position_popup(h, work.right - w - margin, work.bottom - hh - margin, w, hh, dpi,
                SWP_NOACTIVATE | SWP_FRAMECHANGED);
   return 1;
 }

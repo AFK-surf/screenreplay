@@ -1,3 +1,4 @@
+import "invar_icons"
 import "collections"
 import "desktop_tokens"
 import "desktop_ui"
@@ -530,7 +531,7 @@ fn region_chip(parent : view::View) -> Unit {
       .ground(view::Live::By(fn() { mix(clear(c_s3()), c_s3(), hand.shown(b)) }))
       |> ignore
       words(b, fn() { t("自定义区域") }, 12.0, ui_text, weight=500) |> ignore
-      desktop_ui::Glyph(b, name="chevron-down", size=12.0, ink=desktop_ui::Ink::Secondary) |> ignore
+      desktop_ui::Glyph(b, name=invar_icons::chevron_down(), size=12.0, ink=desktop_ui::Ink::Secondary) |> ignore
     }, keeps_region=true)
     let nudge_words = fn() {
       t(if is_mac() { "方向键微调 · Shift 加快 · ⌥ 改大小" } else { "方向键微调 · Shift 加快 · Alt 改大小" })
