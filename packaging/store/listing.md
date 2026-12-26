@@ -78,7 +78,7 @@ Completely free, every feature, no time limit. If it helps you, you can support 
 
 **Search terms (≤ 7):** screen recorder, instant replay, rewind, screen capture, clip, game recording, background recording
 
-**What's new in this version (0.1.36):** Isolated custom buffer folders into a dedicated ScreenReplayBuffer subfolder and restricted cleanup strictly to owned recording segments; hardened app-filtered clip export with exact-span re-encoding, empty-intersection blocking, non-overwriting instant saves, and privacy exclusion warnings; plus zero-layout volume animations and faster timeline/index handling.
+**What's new in this version (0.1.37):** Fixed light-mode segmented control contrast across the clip dock and export dialog so recessed tracks stand out clearly against light backgrounds (dark mode unchanged), and kept recordings on other drives untouched when pruning for low disk space.
 
 **Copyright:** © 2026 pengx17 · **Privacy policy URL:** https://screenreplay.hisenxpress.workers.dev/privacy ·
 **Website:** https://screenreplay.hisenxpress.workers.dev · **Support contact:** the site's feedback link.
@@ -122,7 +122,7 @@ ScreenReplay 用显卡的硬件编码器在后台安静地录屏，只保留最�
 
 **搜索词：** 录屏, 即时回放, 回放, 屏幕录制, 剪辑, 游戏录制, 后台录制
 
-**此版本新增内容（0.1.36）：** 自定义缓存目录强制隔离至专属 ScreenReplayBuffer 子目录且仅清理自有分段，杜绝误删用户目录；加固按应用过滤导出（精确时段重编、空交集拦截、防瞬时保存覆盖、隐私排除失败告警）；优化音量条零重排动效、弹窗退场防误触与时间轴检索性能。
+**此版本新增内容（0.1.37）：** 修复浅色模式下剪辑底栏与导出对话框分段控件轨道对比度偏低的问题（深色模式不变）；磁盘空间紧张触发自动清理时，不再误删其他磁盘上的旧录像分段。
 
 ## Screenshots (1920×1080 or larger, English and Chinese sets, fixture recordings only)
 
