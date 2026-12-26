@@ -13,7 +13,7 @@ fn __mbt_local_perf_watch_tick_11(last : signals::Ref[(Double, Double)], root : 
     let (t0_, c0) = last.v
     if want_play.untracked() && t > t0_ {
       let span = t - t0_
-      let st = rp_window_state()
+      let st = unsafe { rp_window_state() }
       let line = "{\"at\":\{rp_now().to_int64()},\"cpu\":\{((cpu - c0) * 100.0 / span).round()},\"front\":\{st & 1},\"min\":\{(st >> 1) & 1},\"shown\":\{(st >> 2) & 1},\"speed\":\{speed.untracked()}}\n"
       let path = pjoin(root_dir(), "perf.log")
       if rp_size(cstr(path)) > 1048576.0 {

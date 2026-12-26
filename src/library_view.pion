@@ -1,3 +1,4 @@
+import "invar_icons"
 import "desktop_tokens"
 import "desktop_ui"
 import "motion"
@@ -218,7 +219,7 @@ fn library_layer(root : view::View) -> Unit {
           b.lines_up(view::Live::Is(Some(view::Along::Middle))).lies_along(view::Live::Is(view::Lies::Middle)) |> ignore
           desktop_ui::EmptyState(
             b,
-            glyph="clapperboard",
+            glyph=invar_icons::clapperboard(),
             title=fn() { t("还没有保存的片段") },
             description=fn() { t("在回放里按 C 选取一段，按 Enter 保存，就会出现在这里。") },
             primary=desktop_ui::NoticeAction::new(fn() { t("回到回放") }, fn() { library_open.set(false) }),
@@ -552,7 +553,7 @@ fn clip_player_layer(root : view::View) -> Unit {
       s.reacts(rows_wanted, fn(on) {
         rows_way.go_ms(s, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 120.0 } else { 200.0 })
         if !on {
-          rp_hide_cursor()
+          unsafe { rp_hide_cursor() }
         }
       })
     }, at_once=true)

@@ -31,7 +31,7 @@ fn hover_now() -> Option[Double] {
   }}
 
 fn index_watch(root : view::View) -> Unit {
-  if rp_idx_pending() > 0 {
+  if (unsafe { rp_idx_pending() }) > 0 {
     idx_tick.set(idx_tick.untracked() + 1)
   }
   again(root, 400.0, fn() { index_watch(root) })}

@@ -18,7 +18,7 @@ fn rp_world_init(w : World) -> Unit {
   rp_world_slot.w = Some(w)
 }
 
-fn take_rp_bytes(p : Ptr) -> Bytes {
+unsafe fn take_rp_bytes(p : Ptr) -> Bytes {
   if ptr_is_null(p) {
     return Bytes::new(0)
   }
@@ -433,7 +433,7 @@ fn rp_hide_from_capture(on : Bool) -> Unit {
   // (the first window told before the host made it is only kept by the host, which answers true at once and puts it
   // as it makes the window, where Windows may still refuse it: told again once that window is first seen, and every
   // call after until the system takes it)
-  if !capture_first_seen.v && rp_window_shown() == 1 {
+  if !capture_first_seen.v && (unsafe { rp_window_shown() }) == 1 {
     capture_first_seen.v = true
     told[0] = (-1, false)
   }
@@ -494,59 +494,59 @@ fn rp_copy_file_then(path : String, done : (Bool) -> Unit) -> Unit {
 // Direct native FFI bindings.
 extern "C" fn rp_install_kind() -> Int = "rp_install_kind"
 extern "C" fn c_rp_windows_version() -> Ptr = "rp_windows_version"
-fn rp_windows_version() -> Bytes { take_rp_bytes(c_rp_windows_version()) }
+fn rp_windows_version() -> Bytes { unsafe { take_rp_bytes(c_rp_windows_version()) } }
 extern "C" fn c_rp_gpu() -> Ptr = "rp_gpu"
-fn rp_gpu() -> Bytes { take_rp_bytes(c_rp_gpu()) }
+fn rp_gpu() -> Bytes { unsafe { take_rp_bytes(c_rp_gpu()) } }
 extern "C" fn rp_packaged() -> Int = "rp_packaged"
 extern "C" fn c_rp_read(path : Ptr, path_len : Int64, offset : Double, length : Int) -> Ptr = "rp_read"
-fn rp_read(path : Bytes, offset : Double, length : Int) -> Bytes { take_rp_bytes(c_rp_read(bytes_data_ptr(path), path.length().to_int64(), offset, length)) }
+fn rp_read(path : Bytes, offset : Double, length : Int) -> Bytes { unsafe { take_rp_bytes(c_rp_read(bytes_data_ptr(path), path.length().to_int64(), offset, length)) } }
 extern "C" fn rp_hide_cursor() -> Unit = "rp_hide_cursor"
 extern "C" fn rp_launch_recorder() -> Int = "rp_launch_recorder"
 extern "C" fn c_rp_idx_dir(dir : Ptr, dir_len : Int64) -> Unit = "rp_idx_dir"
-fn rp_idx_dir(dir : Bytes) -> Unit { c_rp_idx_dir(bytes_data_ptr(dir), dir.length().to_int64()) }
+fn rp_idx_dir(dir : Bytes) -> Unit { unsafe { c_rp_idx_dir(bytes_data_ptr(dir), dir.length().to_int64()) } }
 extern "C" fn c_rp_idx_add(path : Ptr, path_len : Int64, dur : Double) -> Unit = "rp_idx_add"
-fn rp_idx_add(path : Bytes, dur : Double) -> Unit { c_rp_idx_add(bytes_data_ptr(path), path.length().to_int64(), dur) }
+fn rp_idx_add(path : Bytes, dur : Double) -> Unit { unsafe { c_rp_idx_add(bytes_data_ptr(path), path.length().to_int64(), dur) } }
 extern "C" fn c_rp_idx_add_clip(path : Ptr, path_len : Int64, dur : Double) -> Unit = "rp_idx_add_clip"
-fn rp_idx_add_clip(path : Bytes, dur : Double) -> Unit { c_rp_idx_add_clip(bytes_data_ptr(path), path.length().to_int64(), dur) }
+fn rp_idx_add_clip(path : Bytes, dur : Double) -> Unit { unsafe { c_rp_idx_add_clip(bytes_data_ptr(path), path.length().to_int64(), dur) } }
 extern "C" fn c_rp_idx_drop(path : Ptr, path_len : Int64) -> Unit = "rp_idx_drop"
-fn rp_idx_drop(path : Bytes) -> Unit { c_rp_idx_drop(bytes_data_ptr(path), path.length().to_int64()) }
+fn rp_idx_drop(path : Bytes) -> Unit { unsafe { c_rp_idx_drop(bytes_data_ptr(path), path.length().to_int64()) } }
 extern "C" fn c_rp_idx_prefer(path : Ptr, path_len : Int64) -> Unit = "rp_idx_prefer"
-fn rp_idx_prefer(path : Bytes) -> Unit { c_rp_idx_prefer(bytes_data_ptr(path), path.length().to_int64()) }
+fn rp_idx_prefer(path : Bytes) -> Unit { unsafe { c_rp_idx_prefer(bytes_data_ptr(path), path.length().to_int64()) } }
 extern "C" fn c_rp_idx_at(path : Ptr, path_len : Int64, ms : Double) -> Double = "rp_idx_at"
-fn rp_idx_at(path : Bytes, ms : Double) -> Double { c_rp_idx_at(bytes_data_ptr(path), path.length().to_int64(), ms) }
+fn rp_idx_at(path : Bytes, ms : Double) -> Double { unsafe { c_rp_idx_at(bytes_data_ptr(path), path.length().to_int64(), ms) } }
 extern "C" fn c_rp_idx_jpeg(path : Ptr, path_len : Int64, ms : Double) -> Ptr = "rp_idx_jpeg"
-fn rp_idx_jpeg(path : Bytes, ms : Double) -> Bytes { take_rp_bytes(c_rp_idx_jpeg(bytes_data_ptr(path), path.length().to_int64(), ms)) }
+fn rp_idx_jpeg(path : Bytes, ms : Double) -> Bytes { unsafe { take_rp_bytes(c_rp_idx_jpeg(bytes_data_ptr(path), path.length().to_int64(), ms)) } }
 extern "C" fn rp_idx_pending() -> Int = "rp_idx_pending"
 extern "C" fn c_rp_launch(path : Ptr, path_len : Int64) -> Int = "rp_launch"
-fn rp_launch(path : Bytes) -> Int { c_rp_launch(bytes_data_ptr(path), path.length().to_int64()) }
+fn rp_launch(path : Bytes) -> Int { unsafe { c_rp_launch(bytes_data_ptr(path), path.length().to_int64()) } }
 extern "C" fn c_rp_recycle(path : Ptr, path_len : Int64) -> Int = "rp_recycle"
-fn rp_recycle(path : Bytes) -> Int { c_rp_recycle(bytes_data_ptr(path), path.length().to_int64()) }
+fn rp_recycle(path : Bytes) -> Int { unsafe { c_rp_recycle(bytes_data_ptr(path), path.length().to_int64()) } }
 extern "C" fn c_rp_clip_thumb(path : Ptr, path_len : Int64, identity : Ptr, identity_len : Int64, ms : Double) -> Ptr = "rp_clip_thumb"
-fn rp_clip_thumb(path : Bytes, identity : Bytes, ms : Double) -> Bytes { take_rp_bytes(c_rp_clip_thumb(bytes_data_ptr(path), path.length().to_int64(), bytes_data_ptr(identity), identity.length().to_int64(), ms)) }
+fn rp_clip_thumb(path : Bytes, identity : Bytes, ms : Double) -> Bytes { unsafe { take_rp_bytes(c_rp_clip_thumb(bytes_data_ptr(path), path.length().to_int64(), bytes_data_ptr(identity), identity.length().to_int64(), ms)) } }
 extern "C" fn c_rp_duration(path : Ptr, path_len : Int64) -> Double = "rp_duration"
-fn rp_duration(path : Bytes) -> Double { c_rp_duration(bytes_data_ptr(path), path.length().to_int64()) }
+fn rp_duration(path : Bytes) -> Double { unsafe { c_rp_duration(bytes_data_ptr(path), path.length().to_int64()) } }
 extern "C" fn rp_system_menu(x : Double, y : Double) -> Unit = "rp_system_menu"
 extern "C" fn rp_fullscreen(on : Int) -> Int = "rp_fullscreen"
 extern "C" fn c_rp_play_read(path : Ptr, path_len : Int64, offset : Double, length : Int) -> Ptr = "rp_play_read"
-fn rp_play_read(path : Bytes, offset : Double, length : Int) -> Bytes { take_rp_bytes(c_rp_play_read(bytes_data_ptr(path), path.length().to_int64(), offset, length)) }
+fn rp_play_read(path : Bytes, offset : Double, length : Int) -> Bytes { unsafe { take_rp_bytes(c_rp_play_read(bytes_data_ptr(path), path.length().to_int64(), offset, length)) } }
 extern "C" fn c_rp_play_warm(path : Ptr, path_len : Int64) -> Unit = "rp_play_warm"
-fn rp_play_warm(path : Bytes) -> Unit { c_rp_play_warm(bytes_data_ptr(path), path.length().to_int64()) }
+fn rp_play_warm(path : Bytes) -> Unit { unsafe { c_rp_play_warm(bytes_data_ptr(path), path.length().to_int64()) } }
 extern "C" fn c_rp_aac_open(asc : Ptr, asc_len : Int64, rate : Int, channels : Int) -> Int = "rp_aac_open"
-fn rp_aac_open(asc : Bytes, rate : Int, channels : Int) -> Int { c_rp_aac_open(bytes_data_ptr(asc), asc.length().to_int64(), rate, channels) }
+fn rp_aac_open(asc : Bytes, rate : Int, channels : Int) -> Int { unsafe { c_rp_aac_open(bytes_data_ptr(asc), asc.length().to_int64(), rate, channels) } }
 extern "C" fn c_rp_aac_decode(h : Int, data : Ptr, data_len : Int64) -> Ptr = "rp_aac_decode"
-fn rp_aac_decode(h : Int, data : Bytes) -> Bytes { take_rp_bytes(c_rp_aac_decode(h, bytes_data_ptr(data), data.length().to_int64())) }
+fn rp_aac_decode(h : Int, data : Bytes) -> Bytes { unsafe { take_rp_bytes(c_rp_aac_decode(h, bytes_data_ptr(data), data.length().to_int64())) } }
 extern "C" fn rp_aac_reset(h : Int) -> Unit = "rp_aac_reset"
 extern "C" fn rp_aac_close(h : Int) -> Unit = "rp_aac_close"
 extern "C" fn rp_ts_open(rate : Double) -> Int = "rp_ts_open"
 extern "C" fn c_rp_ts_feed(h : Int, data : Ptr, data_len : Int64, from : Int, flush : Int) -> Ptr = "rp_ts_feed"
-fn rp_ts_feed(h : Int, data : Bytes, from : Int, flush : Int) -> Bytes { take_rp_bytes(c_rp_ts_feed(h, bytes_data_ptr(data), data.length().to_int64(), from, flush)) }
+fn rp_ts_feed(h : Int, data : Bytes, from : Int, flush : Int) -> Bytes { unsafe { take_rp_bytes(c_rp_ts_feed(h, bytes_data_ptr(data), data.length().to_int64(), from, flush)) } }
 extern "C" fn rp_ts_lag(h : Int) -> Double = "rp_ts_lag"
 extern "C" fn rp_ts_close(h : Int) -> Unit = "rp_ts_close"
 extern "C" fn rp_note_window(w : Double, h : Double, cloaked : Int) -> Int = "rp_note_window"
 extern "C" fn rp_note_reveal() -> Unit = "rp_note_reveal"
 extern "C" fn rp_note_hide() -> Unit = "rp_note_hide"
 extern "C" fn c_rp_frame_copy(path : Ptr, path_len : Int64, ms : Double) -> Int = "rp_frame_copy"
-fn rp_frame_copy(path : Bytes, ms : Double) -> Int { c_rp_frame_copy(bytes_data_ptr(path), path.length().to_int64(), ms) }
+fn rp_frame_copy(path : Bytes, ms : Double) -> Int { unsafe { c_rp_frame_copy(bytes_data_ptr(path), path.length().to_int64(), ms) } }
 extern "C" fn rp_frame_copy_shown(stream : Int) -> Int = "rp_frame_copy_shown"
 extern "C" fn rp_frame_copy_state() -> Int = "rp_frame_copy_state"
 extern "C" fn rp_window_state() -> Int = "rp_window_state"
@@ -570,10 +570,10 @@ extern "C" fn rp_resident_primed() -> Unit = "rp_resident_primed"
 extern "C" fn rp_resident_hidden() -> Unit = "rp_resident_hidden"
 extern "C" fn rp_set_bg_rgb(rgb : Int) -> Unit = "rp_set_bg_rgb"
 extern "C" fn c_rp_export_start(plan : Ptr, plan_len : Int64, output : Ptr, output_len : Int64, width : Int, height : Int, fps : Int, bitrate : Int, codec : Int, crops : Ptr, crops_len : Int64, scale : Double, speed : Double, quality : Int) -> Int = "rp_export_start"
-fn rp_export_start(plan : Bytes, output : Bytes, width : Int, height : Int, fps : Int, bitrate : Int, codec : Int, crops : Bytes, scale : Double, speed : Double, quality : Int) -> Int { c_rp_export_start(bytes_data_ptr(plan), plan.length().to_int64(), bytes_data_ptr(output), output.length().to_int64(), width, height, fps, bitrate, codec, bytes_data_ptr(crops), crops.length().to_int64(), scale, speed, quality) }
+fn rp_export_start(plan : Bytes, output : Bytes, width : Int, height : Int, fps : Int, bitrate : Int, codec : Int, crops : Bytes, scale : Double, speed : Double, quality : Int) -> Int { unsafe { c_rp_export_start(bytes_data_ptr(plan), plan.length().to_int64(), bytes_data_ptr(output), output.length().to_int64(), width, height, fps, bitrate, codec, bytes_data_ptr(crops), crops.length().to_int64(), scale, speed, quality) } }
 extern "C" fn rp_av1_here() -> Int = "rp_av1_here"
 extern "C" fn c_rp_gif_estimate_start(plan : Ptr, plan_len : Int64, width : Int, height : Int, fps : Int, crops : Ptr, crops_len : Int64, scale : Double, speed : Double) -> Unit = "rp_gif_estimate_start"
-fn rp_gif_estimate_start(plan : Bytes, width : Int, height : Int, fps : Int, crops : Bytes, scale : Double, speed : Double) -> Unit { c_rp_gif_estimate_start(bytes_data_ptr(plan), plan.length().to_int64(), width, height, fps, bytes_data_ptr(crops), crops.length().to_int64(), scale, speed) }
+fn rp_gif_estimate_start(plan : Bytes, width : Int, height : Int, fps : Int, crops : Bytes, scale : Double, speed : Double) -> Unit { unsafe { c_rp_gif_estimate_start(bytes_data_ptr(plan), plan.length().to_int64(), width, height, fps, bytes_data_ptr(crops), crops.length().to_int64(), scale, speed) } }
 extern "C" fn rp_gif_estimate() -> Double = "rp_gif_estimate"
 extern "C" fn rp_export_state() -> Int = "rp_export_state"
 extern "C" fn rp_export_progress() -> Double = "rp_export_progress"
@@ -581,21 +581,21 @@ extern "C" fn rp_export_failure() -> Int = "rp_export_failure"
 extern "C" fn rp_export_cancel() -> Unit = "rp_export_cancel"
 extern "C" fn rp_export_reset() -> Unit = "rp_export_reset"
 extern "C" fn c_rp_concat_start(plan : Ptr, plan_len : Int64, output : Ptr, output_len : Int64) -> Int = "rp_concat_start"
-fn rp_concat_start(plan : Bytes, output : Bytes) -> Int { c_rp_concat_start(bytes_data_ptr(plan), plan.length().to_int64(), bytes_data_ptr(output), output.length().to_int64()) }
+fn rp_concat_start(plan : Bytes, output : Bytes) -> Int { unsafe { c_rp_concat_start(bytes_data_ptr(plan), plan.length().to_int64(), bytes_data_ptr(output), output.length().to_int64()) } }
 extern "C" fn rp_concat_state() -> Int = "rp_concat_state"
 extern "C" fn rp_concat_progress() -> Double = "rp_concat_progress"
 extern "C" fn rp_concat_take() -> Int = "rp_concat_take"
 extern "C" fn rp_concat_cancel() -> Unit = "rp_concat_cancel"
 extern "C" fn c_rp_crop_thumb(path : Ptr, path_len : Int64, identity : Ptr, identity_len : Int64, ms : Double, x : Int, y : Int, w : Int, h : Int) -> Ptr = "rp_crop_thumb"
-fn rp_crop_thumb(path : Bytes, identity : Bytes, ms : Double, x : Int, y : Int, w : Int, h : Int) -> Bytes { take_rp_bytes(c_rp_crop_thumb(bytes_data_ptr(path), path.length().to_int64(), bytes_data_ptr(identity), identity.length().to_int64(), ms, x, y, w, h)) }
+fn rp_crop_thumb(path : Bytes, identity : Bytes, ms : Double, x : Int, y : Int, w : Int, h : Int) -> Bytes { unsafe { take_rp_bytes(c_rp_crop_thumb(bytes_data_ptr(path), path.length().to_int64(), bytes_data_ptr(identity), identity.length().to_int64(), ms, x, y, w, h)) } }
 extern "C" fn c_rp_pick_folder() -> Ptr = "rp_pick_folder"
-fn rp_pick_folder() -> Bytes { take_rp_bytes(c_rp_pick_folder()) }
+fn rp_pick_folder() -> Bytes { unsafe { take_rp_bytes(c_rp_pick_folder()) } }
 extern "C" fn rp_system_light() -> Int = "rp_system_light"
 extern "C" fn rp_window_dark(on : Int) -> Unit = "rp_window_dark"
 extern "C" fn rp_tray_window(w : Double, h : Double) -> Int = "rp_tray_window"
 extern "C" fn rp_tray_hide() -> Unit = "rp_tray_hide"
 extern "C" fn rp_hotkey_listen(on : Int) -> Unit = "rp_hotkey_listen"
 extern "C" fn c_rp_hotkey_take() -> Ptr = "rp_hotkey_take"
-fn rp_hotkey_take() -> Bytes { take_rp_bytes(c_rp_hotkey_take()) }
+fn rp_hotkey_take() -> Bytes { unsafe { take_rp_bytes(c_rp_hotkey_take()) } }
 extern "C" fn rp_tray_tell(command : Int) -> Int = "rp_tray_tell"
 extern "C" fn rp_window_shown() -> Int = "rp_window_shown"

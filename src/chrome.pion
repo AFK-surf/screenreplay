@@ -1,3 +1,4 @@
+import "invar_icons"
 import "codec"
 import "desktop_tokens"
 import "desktop_ui"
@@ -105,7 +106,7 @@ fn chrome(root : view::View, bar : view::View) -> Unit {
   root.reacts(wanted, fn(on) {
     way.go_ms(root, if on { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else if on { 120.0 } else { 200.0 })
     if !on {
-      rp_hide_cursor()
+      unsafe { rp_hide_cursor() }
     }
   })
   bar
@@ -273,7 +274,7 @@ fn recorder_chip(parent : view::View) -> Unit {
     }, at_once=true)
     k.box(fn(c) {
       c.laid_nowhere(view::Live::By(fn() { recorder_code() == "" })) |> ignore
-      desktop_ui::Glyph(c, name="chevron-down", size=12.0, ink=desktop_ui::Ink::Tertiary) |> ignore
+      desktop_ui::Glyph(c, name=invar_icons::chevron_down(), size=12.0, ink=desktop_ui::Ink::Tertiary) |> ignore
     })
     |> ignore
   })
@@ -316,7 +317,7 @@ fn pause_for(minutes : Int) -> Unit {
   asked_recorder("paused", tf("已暂停，{0} 继续", [wall(rp_now() + minutes.to_double() * 60000.0, short=true)]))}
 
 fn start_recorder() -> Unit {
-  if ui::env("REPLAY_NO_RECORDER") != "1" && rp_launch_recorder() == 1 {
+  if ui::env("REPLAY_NO_RECORDER") != "1" && (unsafe { rp_launch_recorder() }) == 1 {
     recorder_asked_at.set(now())
     match the_root.v {
       Some(r) => r.at_moment(now() + 12000.0, fn() { recorder_asked_at.set(-1.0e18) }) |> ignore

@@ -343,7 +343,7 @@ fn told_layer(parent : view::View) -> Unit {
       .offset(view::Live::By(fn() { (0.0, if motion_off() { 0.0 } else { -6.0 * (1.0 - way.shown(c)) }) }))
       .laid_nowhere(view::Live::By(fn() { way.shown(c) <= 0.0 && told.get().0 == "" }))
       |> ignore
-      c.pick(fn() { sr_icon_name(told.get().1) }, fn(b, n) {
+      c.pick(fn() { sr_icon(told.get().1) }, fn(b, n) {
         desktop_ui::AnimatedGlyph(b, name=n, size=16.0, done=fn() { told.get().2 }, brisk=true, ink=desktop_ui::Ink::Secondary) |> ignore
       }, at_once=true, contents=true)
       words(c, fn() {
@@ -368,7 +368,7 @@ fn copy_frame(at : Double, shown? : Bool) -> Unit {
     (match native_made.v {
       Some(d) =>
         match d.stream {
-          Some(st) => st.shown_any() && rp_frame_copy_shown(st.id()) == 1
+          Some(st) => st.shown_any() && unsafe { rp_frame_copy_shown(st.id()) } == 1
           None => false
         }
       None => false
@@ -384,7 +384,7 @@ fn copy_frame(at : Double, shown? : Bool) -> Unit {
 }
 
 fn __mbt_local_copy_frame_wait_10() -> Unit {
-  match rp_frame_copy_state() {
+  match (unsafe { rp_frame_copy_state() }) {
     2 => tell(t("已复制当前帧"), icon="check-circle")
     3 => tell(t("没能复制到剪贴板"))
     _ =>

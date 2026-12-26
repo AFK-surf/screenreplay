@@ -63,7 +63,7 @@ fn sf_ui_theme_main() -> ui::Theme {
 }
 
 fn sf_ui_theme_popup() -> ui::Theme {
-  ui::Theme::{ ..sf_ui_theme_now(), bg: c_s2() }
+  ui::Theme::{ ..sf_ui_theme_now(), bg: if hostapi::platform() == 3 { 0L } else { c_s2() } }
 }
 
 fn sf_ui_theme_now() -> ui::Theme {

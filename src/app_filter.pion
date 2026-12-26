@@ -1,3 +1,4 @@
+import "invar_icons"
 import "collections"
 import "desktop_tokens"
 import "desktop_ui"
@@ -192,7 +193,7 @@ fn apps_key(parent : view::View) -> Unit {
     .laid_nowhere(view::Live::By(fn() { !has_segs() }))
     |> ignore
     b.show(fn() { !filter_on() }, fn(x) {
-      desktop_ui::Glyph(x, name="filter", size=16.0, ink_by=ink) |> ignore
+      desktop_ui::Glyph(x, name=invar_icons::filter(), size=16.0, ink_by=ink) |> ignore
     }, at_once=true)
     |> ignore
     b.show(fn() { filter_on() }, fn(x) {
@@ -246,7 +247,7 @@ fn apps_key(parent : view::View) -> Unit {
         .lies_along(view::Live::Is(view::Lies::Middle))
         .ground(view::Live::By(fn() { mix(clear(c_s4()), c_s4(), h2.shown(c)) }))
         |> ignore
-        desktop_ui::Glyph(c, name="close", size=10.0, ink_by=fn() { mix(ui_subtle(), ui_text(), h2.shown(c)) }) |> ignore
+        desktop_ui::Glyph(c, name=invar_icons::close(), size=10.0, ink_by=fn() { mix(ui_subtle(), ui_text(), h2.shown(c)) }) |> ignore
       })
       |> ignore
     }, at_once=true)

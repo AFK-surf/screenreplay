@@ -1,0 +1,103 @@
+import "hostapi"
+import "paint"
+import "signals"
+import "ui"
+import "view"
+
+let popup_pad : Double = 32.0
+let popup_radius : Double = 12.0
+
+fn popup_hits(x : Double, y : Double, w : Double, h : Double) -> Array[(Double, Double, Double, Double)] {
+  let r = popup_radius
+  [
+    (x + r, y, w - 2.0 * r, h),
+    (x, y + r, w, h - 2.0 * r),
+    (x + 6.0, y + 2.0, w - 12.0, h - 4.0),
+    (x + 2.0, y + 6.0, w - 4.0, h - 12.0),
+    (x + 4.0, y + 4.0, w - 8.0, h - 8.0),
+  ]
+}
+
+fn popup_surface(root : view::View, wid : Int) -> view::View {
+  if hostapi::platform() != 3 {
+    return root.ground(view::Live::By(c_s2))
+  }
+  let glass = signals::signal(false)
+  let requested = signals::ref_new(false)
+  let attempted = signals::ref_new(false)
+  let bounds = signals::ref_new((0.0, 0.0, 0.0, 0.0))
+  let sync = fn() {
+    let (x, y, w, h) = bounds.v
+    if w <= 0.0 || h <= 0.0 || ui::current_window_id() != wid || hostapi::window_current() != wid { return }
+    let supported = hostapi::window_backdrop_supported()
+    if !supported { attempted.v = false }
+    if supported && !requested.v && !attempted.v {
+      attempted.v = true
+      requested.v = hostapi::set_window_backdrop_rect(x, y, w, h, popup_radius)
+    }
+    glass.set(requested.v && supported)
+  }
+  let hook = ui::on_before_frame(sync)
+  root.owns(fn() { ui::remove_before_frame(hook) }).pad(view::Live::Is(popup_pad)) |> ignore
+  root.box(fn(card) {
+    card.grow(view::Live::Is(1.0))
+      .radius(view::Live::Is(popup_radius))
+      .shadows(fn() {
+        [
+          paint::drop_shadow(color=tone(0x00000070L, 0x00000032L), dy=6.0, blur=16.0),
+          paint::drop_shadow(color=tone(0x00000040L, 0x0000001CL), dy=2.0, blur=5.0),
+        ]
+      })
+      .shadow_outside(true)
+      .ground(view::Live::By(fn() {
+        if glass.get() && !ui::glass_solid() && !ui::more_contrast() {
+          (c_s2() & 0xFFFFFF00L) | tone(0xBAL, 0xD9L)
+        } else { c_s2() | 0xFFL }
+      }))
+      .edge(view::Live::By(fn() { (1.0, hair()) })) |> ignore
+    card.on_layout(fn(x, y, w, h) {
+      if w <= 0.0 || h <= 0.0 { return }
+      bounds.v = (x, y, w, h)
+      requested.v = false
+      attempted.v = false
+      ui::window_set_hit_rects(wid, popup_hits(x, y, w, h))
+      sync()
+    }) |> ignore
+  })
+}
+
+// Window zero cannot be created clear. Keep it hidden and open the same kind of
+// clear window as the resident viewer, including for the recorder's fallback.
+fn run_popup(note : Bool) -> Unit {
+  let build = if note { note_window } else { tray_window }
+  let w = if note { note_w } else { tray_w }
+  let h = if note { note_h() } else { tray_h }
+  if hostapi::platform() != 3 {
+    unsafe { rp_start_hidden() }
+    hostapi::window_setup(w, h, w, h, inset=true)
+    ui::run("ScreenReplay", build, theme=sf_ui_theme_popup)
+    return
+  }
+  let started = signals::ref_new(false)
+  load_prefs()
+  load_settings()
+  ui::set_window_tree(fn(_, _) { build })
+  ui::when_window_closed(fn(_) { hostapi::exit(0) })
+  ui::on_before_frame(fn() {
+    if started.v { return }
+    started.v = true
+    hostapi::window_hide()
+    let spec = if note {
+      popup_spec("note", "ScreenReplay Note", w, h, w, note_line_h)
+    } else {
+      popup_spec("tray", "ScreenReplay Tray", w, h, w, 304.0)
+    }
+    unsafe { rp_prepare_popup(if note { 2 } else { 1 }) }
+    let wid = ui::window_open_here(spec)
+    unsafe { rp_prepare_popup(0) }
+    if wid <= 0 { hostapi::exit(1) }
+  }) |> ignore
+  hostapi::window_hold()
+  hostapi::window_setup(16.0, 16.0, 16.0, 16.0)
+  ui::run("ScreenReplay", fn(_) { () }, theme=sf_ui_theme_popup)
+}

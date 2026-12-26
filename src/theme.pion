@@ -58,7 +58,7 @@ fn save_prefs() -> Unit {
   |> ignore}
 
 fn ask_system(root : view::View) -> Unit {
-  system_light.set(rp_system_light() == 1)
+  system_light.set(unsafe { rp_system_light() } == 1)
   system_chinese.set(rp_system_chinese())
   still_motion.set(hostapi::reduce_motion())
   // Reload prefs/settings on mtime change so other processes (tray/note) stay in sync.
@@ -94,7 +94,7 @@ fn keep_theme(root : view::View) -> Unit {
   root.reacts(is_dark, fn(dark) {
     way.go_ms(root, if dark { 1.0 } else { 0.0 }, if motion_off() { 1.0 } else { 160.0 })
     sf_set_dark(Some(dark))
-    rp_window_dark(if dark { 1 } else { 0 })
+    unsafe { rp_window_dark(if dark { 1 } else { 0 }) }
   })}
 
 fn apply_volume() -> Unit {

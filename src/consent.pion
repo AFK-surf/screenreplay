@@ -1,3 +1,4 @@
+import "invar_icons"
 import "desktop_tokens"
 import "desktop_ui"
 import "signals"
@@ -58,12 +59,12 @@ fn wrapped(parent : view::View, text : () -> String, size : Double, line : Doubl
 fn room(parent : view::View, h : Double) -> Unit {
   parent.box(fn(r) { r.height(view::Live::Is(Some(h))) |> ignore }) |> ignore}
 
-fn consent_icon_name(name : String) -> String {
+fn consent_icon_name(name : String) -> invar_icons::Icon {
   match name {
-    "screen" => "monitor"
-    "disk" => "hard-drive"
-    "pause" => "pause"
-    _ => "shield-check"
+    "screen" => invar_icons::monitor()
+    "disk" => invar_icons::hard_drive()
+    "pause" => invar_icons::pause()
+    _ => invar_icons::shield_check()
   }
 }
 
@@ -125,7 +126,7 @@ fn consent_choice(parent : view::View) -> Unit {
     .ground(view::Live::By(fn() { mix(tone(c_s3(), c_s2()), tone(c_s4(), c_s3()), hand.shown(b)) }))
     |> ignore
     words(b, fn() { labels()[chosen()] }, 13.0, ui_text, weight=500) |> ignore
-    desktop_ui::Glyph(b, name="chevron-down", size=12.0, ink=desktop_ui::Ink::Primary) |> ignore
+    desktop_ui::Glyph(b, name=invar_icons::chevron_down(), size=12.0, ink=desktop_ui::Ink::Primary) |> ignore
   })
   key.v = Some(k)}
 

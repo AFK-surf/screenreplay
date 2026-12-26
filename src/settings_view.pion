@@ -245,7 +245,7 @@ fn nav_item(parent : view::View, i : Int, icon : () -> String, label : () -> Str
       if i == 3 {
         desktop_ui::IconTurnGlyph(slot, turn=desktop_ui::IconTurn::SunMoon(is_dark), size=16.0, ink_by=glyph_ink) |> ignore
       } else {
-        desktop_ui::AnimatedGlyph(slot, name=sr_icon_name(signals::untracked(icon)), size=16.0, act=on, brisk=true, place=true, ink_by=glyph_ink) |> ignore
+        desktop_ui::AnimatedGlyph(slot, name=sr_icon(signals::untracked(icon)), size=16.0, act=on, brisk=true, place=true, ink_by=glyph_ink) |> ignore
       }
     })
     |> ignore

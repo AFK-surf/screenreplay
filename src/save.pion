@@ -27,7 +27,7 @@ fn format() -> Int {
 
 // Require both GPU AV1 encode and system AV1 decode so saved clips can play back here.
 fn av1_saved_here() -> Bool {
-  rp_av1_here() == 1 && hostapi::av1_here()}
+  unsafe { rp_av1_here() } == 1 && hostapi::av1_here()}
 
 fn format_label(f : Int) -> String {
   ["H.264", "H.265", "AV1", "GIF"][f]}
@@ -388,7 +388,7 @@ fn follow_gif_estimate(root : view::View, key : String) -> Unit {
   if signals::untracked(gif_estimate_key) != key {
     return
   }
-  let v = rp_gif_estimate()
+  let v = unsafe { rp_gif_estimate() }
   if v == -1.0 {
     root.at_moment(now() + 100.0, fn() { follow_gif_estimate(root, key) }) |> ignore
   } else {
@@ -560,9 +560,9 @@ fn saved_said(out : String, len : Double) -> Unit {
 }
 
 fn follow_concat(out : String, partial : String, len : Double) -> Unit {
-  match rp_concat_state() {
+  match (unsafe { rp_concat_state() }) {
     2 => {
-      let mut r = rp_concat_take()
+      let mut r = unsafe { rp_concat_take() }
       let mut final_out = out
       let cancelled = r == -2147467260 // E_ABORT
       if r == 0 && rp_rename(cstr(partial), cstr(final_out)) != 1 {
@@ -594,7 +594,7 @@ fn follow_concat(out : String, partial : String, len : Double) -> Unit {
       hostapi::log("REPLAY save \{r} \{final_out}")
     }
     _ => {
-      export_done.set(rp_concat_progress())
+      export_done.set(unsafe { rp_concat_progress() })
       match the_root.v {
         Some(root) => root.at_moment(now() + 100.0, fn() { follow_concat(out, partial, len) }) |> ignore
         None => ()
@@ -659,9 +659,9 @@ fn follow_export(root : view::View) -> Unit {
   if out == "" {
     return
   }
-  match rp_export_state() {
+  match (unsafe { rp_export_state() }) {
     1 => {
-      export_done.set(rp_export_progress())
+      export_done.set(unsafe { rp_export_progress() })
       root.at_moment(now() + 100.0, fn() { follow_export(root) }) |> ignore
     }
     2 => {
@@ -671,18 +671,18 @@ fn follow_export(root : view::View) -> Unit {
       set_export_busy(false)
       export_open.set(false)
       clipping.set(false)
-      rp_export_reset()
+      unsafe { rp_export_reset() }
     }
     -2 => {
       export_out.set("")
       set_export_busy(false)
-      rp_export_reset()
+      unsafe { rp_export_reset() }
     }
     -1 => {
-      export_error.set(tf("保存失败（{0}）", ["0x" + rp_export_failure().reinterpret_as_uint().to_string(radix=16)]))
+      export_error.set(tf("保存失败（{0}）", ["0x" + unsafe { rp_export_failure() }.reinterpret_as_uint().to_string(radix=16)]))
       export_out.set("")
       set_export_busy(false)
-      rp_export_reset()
+      unsafe { rp_export_reset() }
     }
     _ => root.at_moment(now() + 100.0, fn() { follow_export(root) }) |> ignore
   }}
@@ -1073,8 +1073,8 @@ fn export_dialog(root : view::View) -> Unit {
           words(r, fn() { tf("正在保存 {0}%", [(export_done.get() * 100.0).floor().to_int().to_string()]) }, 12.0, ui_muted) |> ignore
           spring(r)
           text_button(r, fn() { t("取消") }, fn() {
-              rp_export_cancel()
-              rp_concat_cancel()
+              unsafe { rp_export_cancel() }
+              unsafe { rp_concat_cancel() }
             }, ghost=true)
           |> ignore
         })

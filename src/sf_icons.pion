@@ -1,26 +1,66 @@
+import "invar_icons"
 import "desktop_tokens"
 import "desktop_ui"
 import "view"
 
-fn sr_icon_name(name : String) -> String {
+fn sr_icon(name : String) -> invar_icons::Icon {
   match name {
-    "back-15" => "rotate-ccw"
-    "forward-15" => "rotate-cw"
-    "clips" => "clapperboard"
-    "disk" => "hard-drive"
-    "external" => "external-link"
-    "image-upload" => "image"
-    "volume-x" => "volume-mute"
-    "full" => "maximize"
-    "unfull" => "minimize"
-    "warn-tri" => "alert-triangle"
-    "envelope" => "mail"
-    "bookmark-on" => "bookmark-filled"
-    "to-end" => "chevrons-right"
-    "screen" => "monitor"
-    "play" => "play-filled"
-    "pause" => "pause-filled"
-    _ => name
+    "back-15" => invar_icons::rotate_ccw()
+    "bookmark" => invar_icons::bookmark()
+    "bookmark-on" => invar_icons::bookmark_filled()
+    "check" => invar_icons::check()
+    "check-circle" => invar_icons::check_circle()
+    "chevron-down" => invar_icons::chevron_down()
+    "chevron-left" => invar_icons::chevron_left()
+    "chevron-right" => invar_icons::chevron_right()
+    "clips" => invar_icons::clapperboard()
+    "close" => invar_icons::close()
+    "copy" => invar_icons::copy()
+    "disk" => invar_icons::hard_drive()
+    "download" => invar_icons::download()
+    "envelope" => invar_icons::mail()
+    "external" => invar_icons::external_link()
+    "file" => invar_icons::file()
+    "file-text" => invar_icons::file_text()
+    "filter" => invar_icons::filter()
+    "folder" => invar_icons::folder()
+    "forward-15" => invar_icons::rotate_cw()
+    "full" => invar_icons::maximize()
+    "home" => invar_icons::home()
+    "image" => invar_icons::image()
+    "image-upload" => invar_icons::image()
+    "info" => invar_icons::info()
+    "keyboard" => invar_icons::keyboard()
+    "minus" => invar_icons::minus()
+    "monitor" => invar_icons::monitor()
+    "moon" => invar_icons::moon()
+    "pause" => invar_icons::pause_filled()
+    "percent" => invar_icons::percent()
+    "play" => invar_icons::play_filled()
+    "progress-ring" => invar_icons::progress_ring()
+    "redo" => invar_icons::redo()
+    "save" => invar_icons::save()
+    "scissors" => invar_icons::scissors()
+    "screen" => invar_icons::monitor()
+    "search" => invar_icons::search()
+    "settings" => invar_icons::settings()
+    "shield" => invar_icons::shield()
+    "shield-check" => invar_icons::shield_check()
+    "skip-back" => invar_icons::skip_back()
+    "skip-forward" => invar_icons::skip_forward()
+    "sliders" => invar_icons::sliders()
+    "square" => invar_icons::square()
+    "sun" => invar_icons::sun()
+    "to-end" => invar_icons::chevrons_right()
+    "trash" => invar_icons::trash()
+    "undo" => invar_icons::undo()
+    "unfull" => invar_icons::minimize()
+    "volume" => invar_icons::volume()
+    "volume-x" => invar_icons::volume_mute()
+    "warn-tri" => invar_icons::alert_triangle()
+    "zoom-in" => invar_icons::zoom_in()
+    "zoom-out" => invar_icons::zoom_out()
+    _ => invar_icons::circle()
   }
 }
 
@@ -42,10 +82,10 @@ fn sf_icon_node(
     Some(f) =>
       parent.box(fn(slot) {
         slot.width(view::Live::Is(Some(size))).height(view::Live::Is(Some(size))).shrink(view::Live::Is(0.0)).points(view::Live::Is(false)) |> ignore
-        slot.pick(fn() { sr_icon_name(f()) }, fn(b, n) {
+        slot.pick(fn() { sr_icon(f()) }, fn(b, n) {
           desktop_ui::Glyph(b, name=n, size~, ink_by~, optical~) |> ignore
         }, at_once=true, contents=true)
       })
-    None => desktop_ui::Glyph(parent, name=sr_icon_name(name), size~, ink_by~, optical~)
+    None => desktop_ui::Glyph(parent, name=sr_icon(name), size~, ink_by~, optical~)
   }
 }
