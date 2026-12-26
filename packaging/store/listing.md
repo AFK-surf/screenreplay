@@ -78,7 +78,7 @@ Completely free, every feature, no time limit. If it helps you, you can support 
 
 **Search terms (≤ 7):** screen recorder, instant replay, rewind, screen capture, clip, game recording, background recording
 
-**What's new in this version (0.1.37):** Fixed light-mode segmented control contrast across the clip dock and export dialog so recessed tracks stand out clearly against light backgrounds (dark mode unchanged), and kept recordings on other drives untouched when pruning for low disk space.
+**What's new in this version (0.1.38):** The Windows tray panel and save notifications now cast soft shadows. Frosted backgrounds stay inside each card, and clicks on the shadow pass through.
 
 **Copyright:** © 2026 pengx17 · **Privacy policy URL:** https://screenreplay.hisenxpress.workers.dev/privacy ·
 **Website:** https://screenreplay.hisenxpress.workers.dev · **Support contact:** the site's feedback link.
@@ -122,7 +122,7 @@ ScreenReplay 用显卡的硬件编码器在后台安静地录屏，只保留最�
 
 **搜索词：** 录屏, 即时回放, 回放, 屏幕录制, 剪辑, 游戏录制, 后台录制
 
-**此版本新增内容（0.1.37）：** 修复浅色模式下剪辑底栏与导出对话框分段控件轨道对比度偏低的问题（深色模式不变）；磁盘空间紧张触发自动清理时，不再误删其他磁盘上的旧录像分段。
+**此版本新增内容（0.1.38）：** Windows 托盘面板和保存通知新增柔和阴影。毛玻璃背景贴合卡片圆角，点击阴影可直接操作下方窗口。
 
 ## Screenshots (1920×1080 or larger, English and Chinese sets, fixture recordings only)
 

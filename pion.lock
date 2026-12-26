@@ -32,29 +32,29 @@ subdir = "packages/color"
 [[package]]
 name = "desktop_audit"
 git = "https://github.com/AFK-surf/invar-ui.git"
-ref = "rev:85aa33eafb2df71f3a00ba71e20c68d358bcf809"
-rev = "85aa33eafb2df71f3a00ba71e20c68d358bcf809"
+ref = "rev:95c3d8068f15f600c55989c10c95a7b003c70946"
+rev = "95c3d8068f15f600c55989c10c95a7b003c70946"
 subdir = "packages/desktop_audit"
 
 [[package]]
 name = "desktop_icon_pack"
 git = "https://github.com/AFK-surf/invar-ui.git"
-ref = "rev:85aa33eafb2df71f3a00ba71e20c68d358bcf809"
-rev = "85aa33eafb2df71f3a00ba71e20c68d358bcf809"
+ref = "rev:95c3d8068f15f600c55989c10c95a7b003c70946"
+rev = "95c3d8068f15f600c55989c10c95a7b003c70946"
 subdir = "packages/desktop_icon_pack"
 
 [[package]]
 name = "desktop_tokens"
 git = "https://github.com/AFK-surf/invar-ui.git"
-ref = "rev:85aa33eafb2df71f3a00ba71e20c68d358bcf809"
-rev = "85aa33eafb2df71f3a00ba71e20c68d358bcf809"
+ref = "rev:95c3d8068f15f600c55989c10c95a7b003c70946"
+rev = "95c3d8068f15f600c55989c10c95a7b003c70946"
 subdir = "packages/desktop_tokens"
 
 [[package]]
 name = "desktop_ui"
 git = "https://github.com/AFK-surf/invar-ui.git"
-ref = "rev:85aa33eafb2df71f3a00ba71e20c68d358bcf809"
-rev = "85aa33eafb2df71f3a00ba71e20c68d358bcf809"
+ref = "rev:95c3d8068f15f600c55989c10c95a7b003c70946"
+rev = "95c3d8068f15f600c55989c10c95a7b003c70946"
 subdir = "packages/desktop_ui"
 
 [[package]]
@@ -137,8 +137,8 @@ subdir = "packages/image_resize"
 [[package]]
 name = "invar_icons"
 git = "https://github.com/AFK-surf/invar-ui.git"
-ref = "rev:85aa33eafb2df71f3a00ba71e20c68d358bcf809"
-rev = "85aa33eafb2df71f3a00ba71e20c68d358bcf809"
+ref = "rev:95c3d8068f15f600c55989c10c95a7b003c70946"
+rev = "95c3d8068f15f600c55989c10c95a7b003c70946"
 subdir = "packages/invar_icons"
 
 [[package]]
