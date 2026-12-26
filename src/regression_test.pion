@@ -983,3 +983,34 @@ test "fenjue P2: arr_sort_by handles large reverse-ordered arrays accurately" {
     assert_eq_int(xs[idx], idx + 1, "merge sort order at " + idx.to_string())
   }
 }
+
+test "light suite uses RecessedLight so Segmented tracks recede into dock and export surfaces" {
+  test_reset_fixture()
+  appearance.set("light")
+  let light_preset = sr_suite_preset()
+  let light_th = desktop_tokens::Theme::from_preset(light_preset)
+  let track = desktop_tokens::seg_track_fill(light_th, light_th.canvas)
+  let knob = desktop_tokens::seg_knob_fill(light_th)
+  let dock_bg = c_bg()
+  let export_card = 0xF4F5F7FFL
+  let ch = fn(c : Int64, shift : Int) -> Int { ((c >> shift) & 0xFFL).to_int() }
+  for shift in [24, 16, 8] {
+    assert_true(ch(dock_bg, shift) - ch(track, shift) >= 8, "light Segmented track must sit clearly darker than dock c_bg")
+    assert_true(ch(export_card, shift) - ch(track, shift) >= 8, "light Segmented track must sit clearly darker than export options card")
+    assert_true(ch(knob, shift) - ch(track, shift) >= 16, "light Segmented knob must stand clearly brighter than track")
+  }
+
+  appearance.set("dark")
+  let dark_preset = sr_suite_preset()
+  let dark_th = desktop_tokens::Theme::from_preset(dark_preset)
+  let dark_std = desktop_tokens::Theme::from_preset(desktop_tokens::SuitePreset::{
+    ..dark_preset,
+    canvas_tone: desktop_tokens::CanvasTone::Standard,
+  })
+  assert_eq_i64(dark_th.canvas, dark_std.canvas, "RecessedLight must leave dark canvas unchanged")
+  assert_eq_i64(dark_th.well, dark_std.well, "RecessedLight must leave dark well unchanged")
+  assert_true(
+    desktop_tokens::seg_track_fill(dark_th, dark_th.canvas) != desktop_tokens::seg_knob_fill(dark_th),
+    "dark Segmented track and knob remain distinct",
+  )
+}
