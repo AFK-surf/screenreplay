@@ -45,13 +45,13 @@ concurrency:
   group: windows-package-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
-  PION_SHA: b50e85852ecb57100de0e6ab2409bd8c8ebbb797
+  PION_SHA: abc8f487b9f48c2c586b84617dd50d26076ce5fc
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
   DOTNET_NOLOGO: '1'
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
   PION_TOOLCHAIN_SHA256: |
-    darwin-arm64 60a7bbebf802d87fb411824389c461df2829d2a9a703a3922aff3ea9b8adf3cc
-    windows-x86_64 4ac029d648f1e59ebccb98fc84cfc49abc4076d05d3665771376fbe14960ae72
+    darwin-arm64 a356ce9a40d665dbe017c41750fbfd114ee65a706d689458483460e9e4c81e08
+    windows-x86_64 42129d90031c04b5362014d07e16b7a7109cc2dd7352fcb5d2f9d368edc8d6b2
 jobs:
   package:
     runs-on: windows-2022
@@ -106,7 +106,7 @@ jobs:
       - name: Fetch the prebuilt Pion toolchain
         id: pion
         timeout-minutes: 2
-        uses: AFK-surf/pion/.github/actions/setup-pion@b50e85852ecb57100de0e6ab2409bd8c8ebbb797
+        uses: AFK-surf/pion/.github/actions/setup-pion@abc8f487b9f48c2c586b84617dd50d26076ce5fc
         with:
           mode: fetch
           pion-rev: ${{ env.PION_SHA }}

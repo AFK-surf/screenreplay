@@ -266,13 +266,15 @@ fn menu_layer(root : view::View) -> Unit {
   sr_provide_suite(root)
   let card = desktop_ui::MenuCard::new()
   sr_menu_card.v = Some(card)
-  let panel = desktop_ui::MenuPanel::new(close_menu)
   root.box(fn(o) {
     o.over(view::Live::Is(true)).over_all(view::Live::Is(true)).points(view::Live::Is(false)) |> ignore
-    desktop_ui::menu_card(
+    // (no control of its own: it stands where it was asked for, or by the control that asked)
+    desktop_ui::dropdown_menu_hang(
       o,
       card,
-      place=fn() {
+      label=fn() { t("菜单") },
+      entries=sr_menu_entries,
+      place=fn(_o) {
         match sr_menu_anchor_view.v {
           Some(a) if a.alive() =>
             if menu_above.v {
@@ -287,13 +289,8 @@ fn menu_layer(root : view::View) -> Unit {
             }
         }
       },
-      holds=fn() { desktop_ui::menu_entries_any(sr_menu_entries()) },
-      keeps=fn() { panel.kept() },
       min_w=menu_min_w,
       max_w=menu_max_w,
-      rows=fn(_c, opened) {
-        desktop_ui::menu_rows(opened, sr_menu_entries, panel, label=fn() { t("菜单") })
-      },
     )
     o.reacts(fn() { card.is_up() }, fn(up) {
       if !up && menu_up.untracked() {
